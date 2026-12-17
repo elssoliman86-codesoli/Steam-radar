@@ -82,10 +82,14 @@ async def check_watchlist():
                     entry.current_minor = current
                     entry.current_formatted = price.get("final_formatted", "Unavailable")
                     if current <= entry.target_minor and entry.last_alert_price != current:
-                        msg = (f"🎮 <b>{entry.name}</b>\n"
-                               f"Country: {entry.country.upper()}\n"
-                               f"Now: <b>{entry.current_formatted}</b>\n"
-                               f"Target: {entry.target_minor / 100:.2f} {entry.currency}\n"
+                        msg = (f"🎮 <b>{entry.name}</b>
+"
+                               f"Country: {entry.country.upper()}
+"
+                               f"Now: <b>{entry.current_formatted}</b>
+"
+                               f"Target: {entry.target_minor / 100:.2f} {entry.currency}
+"
                                f"https://store.steampowered.com/app/{entry.app_id}/")
                         await send_telegram(msg)
                         entry.last_alert_price = current
@@ -145,7 +149,8 @@ async def top_sellers(country: str = "us"):
         return {"items": items, "count": len(items), "source": "Steam Store top_sellers"}
     except Exception as exc:
         raise HTTPException(502, f"Steam top-sellers feed unavailable: {exc}")
-\n@app.get("/api/games/{app_id}")
+
+@app.get("/api/games/{app_id}")
 async def game_details(app_id: int, country: str = "us"):
     try:
         data = await app_details(app_id, country)
@@ -173,7 +178,9 @@ def add_watch(item: WatchIn):
         duplicate = session.exec(select(Watch).where(Watch.app_id==item.app_id, Watch.country==item.country.lower(), Watch.target_minor==item.target_minor)).first()
         if duplicate:
             raise HTTPException(409, "This game and target are already monitored")
-        payload = item.model_dump()\n        payload["country"] = item.country.lower()\n        watch = Watch(**payload, active=True)
+        payload = item.model_dump()
+        payload["country"] = item.country.lower()
+        watch = Watch(**payload, active=True)
         session.add(watch); session.commit(); session.refresh(watch)
         return watch
 
