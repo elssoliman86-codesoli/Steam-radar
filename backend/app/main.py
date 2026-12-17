@@ -120,14 +120,47 @@ def health():
 
 @app.get("/api/countries")
 def countries():
+    # Steam storefront country codes and their regional currencies.
     return [
-      {"code":"us","name":"United States","currency":"USD"},{"code":"eg","name":"Egypt","currency":"EGP"},
-      {"code":"gb","name":"United Kingdom","currency":"GBP"},{"code":"de","name":"Germany","currency":"EUR"},
-      {"code":"fr","name":"France","currency":"EUR"},{"code":"tr","name":"Türkiye","currency":"TRY"},
-      {"code":"pl","name":"Poland","currency":"PLN"},{"code":"in","name":"India","currency":"INR"},
-      {"code":"br","name":"Brazil","currency":"BRL"},{"code":"ca","name":"Canada","currency":"CAD"},
-      {"code":"au","name":"Australia","currency":"AUD"},{"code":"jp","name":"Japan","currency":"JPY"},
-      {"code":"sa","name":"Saudi Arabia","currency":"SAR"},{"code":"ae","name":"United Arab Emirates","currency":"AED"}
+      {"code":"us","name":"United States","currency":"USD"},
+      {"code":"eg","name":"Egypt","currency":"EGP"},
+      {"code":"ua","name":"Ukraine","currency":"UAH"},
+      {"code":"gb","name":"United Kingdom","currency":"GBP"},
+      {"code":"de","name":"Germany","currency":"EUR"},
+      {"code":"fr","name":"France","currency":"EUR"},
+      {"code":"tr","name":"Türkiye","currency":"TRY"},
+      {"code":"pl","name":"Poland","currency":"PLN"},
+      {"code":"in","name":"India","currency":"INR"},
+      {"code":"br","name":"Brazil","currency":"BRL"},
+      {"code":"ca","name":"Canada","currency":"CAD"},
+      {"code":"au","name":"Australia","currency":"AUD"},
+      {"code":"jp","name":"Japan","currency":"JPY"},
+      {"code":"sa","name":"Saudi Arabia","currency":"SAR"},
+      {"code":"ae","name":"United Arab Emirates","currency":"AED"},
+      {"code":"ar","name":"Argentina","currency":"ARS"},
+      {"code":"cl","name":"Chile","currency":"CLP"},
+      {"code":"co","name":"Colombia","currency":"COP"},
+      {"code":"cr","name":"Costa Rica","currency":"CRC"},
+      {"code":"hk","name":"Hong Kong","currency":"HKD"},
+      {"code":"id","name":"Indonesia","currency":"IDR"},
+      {"code":"il","name":"Israel","currency":"ILS"},
+      {"code":"kr","name":"South Korea","currency":"KRW"},
+      {"code":"kz","name":"Kazakhstan","currency":"KZT"},
+      {"code":"kw","name":"Kuwait","currency":"KWD"},
+      {"code":"my","name":"Malaysia","currency":"MYR"},
+      {"code":"mx","name":"Mexico","currency":"MXN"},
+      {"code":"nz","name":"New Zealand","currency":"NZD"},
+      {"code":"no","name":"Norway","currency":"NOK"},
+      {"code":"pe","name":"Peru","currency":"PEN"},
+      {"code":"ph","name":"Philippines","currency":"PHP"},
+      {"code":"qa","name":"Qatar","currency":"QAR"},
+      {"code":"rs","name":"Serbia","currency":"RSD"},
+      {"code":"sg","name":"Singapore","currency":"SGD"},
+      {"code":"za","name":"South Africa","currency":"ZAR"},
+      {"code":"ch","name":"Switzerland","currency":"CHF"},
+      {"code":"th","name":"Thailand","currency":"THB"},
+      {"code":"tw","name":"Taiwan","currency":"TWD"},
+      {"code":"vn","name":"Vietnam","currency":"VND"}
     ]
 
 @app.get("/api/search")
