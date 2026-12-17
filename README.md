@@ -1,40 +1,36 @@
 # Steam Radar
 
-A lightweight Steam game discovery and regional price tracker.
+A lightweight Steam discovery and regional price tracker with a React PWA-ready frontend and FastAPI backend.
 
-## Stack
+## Features
+- Steam game search and regional store pricing
+- Discover and Top 50 starter catalog views
+- Watchlist with country-specific target prices
+- Scheduled price checks and Telegram alerts
+- SQLite persistence and responsive dark gaming UI
 
-- React + TypeScript + Vite + Tailwind CSS frontend
-- FastAPI + SQLite backend
-- Steam Store public endpoints for search, app details, and regional pricing
-- Telegram price alerts
+## Run locally
 
-## Development
-
-### Backend
-
+Backend:
 ```bash
 cd backend
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+# Windows: .venv\\Scripts\\activate | macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+# Copy .env.example to .env and optionally set Telegram credentials
 uvicorn app.main:app --reload
 ```
 
-### Frontend
-
+Frontend (new terminal):
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Copy `backend/.env.example` to `backend/.env` and configure optional Telegram credentials.
+Open http://localhost:5173. API docs: http://localhost:8000/docs.
 
-## Data accuracy
+## Important data notes
+Steam Store public endpoints are used for search and app details. Steam's public endpoints do not provide a complete authoritative all-games popularity ranking or a universal top-50 feed; the initial discovery lists are curated seed App IDs, while search is live. Price monitoring uses regional store responses. Missing prices are never fabricated. Respect Steam rate limits and provider terms.
 
-The app uses Steam's public store endpoints where available. Regional prices are fetched per country and cached. Missing or unavailable values are shown as unavailable; the app does not invent prices or rankings. SteamDB is linked as a reference, not scraped.
-
-## Notes
-
-A backend process must remain running for scheduled price monitoring. Telegram alerts require a bot token and chat ID. Web Push requires HTTPS in production.
+The backend must remain running for scheduled monitoring. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in backend/.env to enable alerts. Do not expose bot credentials in frontend code.
