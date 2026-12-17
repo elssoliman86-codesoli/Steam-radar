@@ -74,16 +74,25 @@ class PriceWorker(ctx:Context,params:WorkerParameters):CoroutineWorker(ctx,param
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState)
   if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(this,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)registerForActivityResult(ActivityResultContracts.RequestPermission()){}.launch(Manifest.permission.POST_NOTIFICATIONS)
-  WorkManager.getInstance(this).enqueueUniquePeriodicWork("steam-price-watch",ExistingPeriodicWorkPolicy.UPDATE,PeriodicWorkRequestBuilder<PriceWorker>(15,TimeUnit.MINUTES).build())
-  setContent{ Radar() }
+  // Background scheduling must never prevent the main screen from opening.
+  setContent { Radar() }
+  try {
+   WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+    "steam-price-watch",
+    ExistingPeriodicWorkPolicy.UPDATE,
+    PeriodicWorkRequestBuilder<PriceWorker>(15, TimeUnit.MINUTES).build()
+   )
+  } catch (_: Exception) {
+   android.util.Log.e("SteamRadar", "Price monitoring could not be scheduled")
+  }
  }
 }
 private val bg=Color(0xFF080D19);private val panel=Color(0xFF111C30);private val blue=Color(0xFF58A6FF);private val muted=Color(0xFF91A0B7)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Radar(){
  val ctx=androidx.compose.ui.platform.LocalContext.current;val prefs=remember{ctx.getSharedPreferences("steamradar",0)};val scope=rememberCoroutineScope()
- var cc by remember{mutableStateOf(prefs.getString("cc","us")?:"us")};var tab by remember{mutableIntStateOf(0)};var query by remember{mutableStateOf("")};var games by remember{mutableStateOf(emptyList<Game>())};var loading by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var menu by remember{mutableStateOf(false)};var chosen by remember{mutableStateOf<Game?>(null)};var target by remember{mutableStateOf("")};var watches by remember{mutableStateOf(JSONArray(prefs.getString("watchlist","[]")))}
- val region=regions.first{it.code==cc}
+ var cc by remember{mutableStateOf((prefs.getString("cc","us") ?: "us").takeIf { value -> regions.any { it.code == value } } ?: "us")};var tab by remember{mutableIntStateOf(0)};var query by remember{mutableStateOf("")};var games by remember{mutableStateOf(emptyList<Game>())};var loading by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var menu by remember{mutableStateOf(false)};var chosen by remember{mutableStateOf<Game?>(null)};var target by remember{mutableStateOf("")};var watches by remember{mutableStateOf(JSONArray(prefs.getString("watchlist","[]")))}
+ val region=regions.firstOrNull{it.code==cc} ?: regions.first()
  fun load(term:String=query){scope.launch{loading=true;error="";try{games=withContext(Dispatchers.IO){if(term.isNotBlank())Steam.search(term,cc) else Steam.top(cc)}}catch(e:Exception){error=e.message?:"Unable to reach Steam"}finally{loading=false}}}
  LaunchedEffect(tab,cc){if(tab!=1)load("")}
  MaterialTheme(colorScheme=darkColorScheme(primary=blue,background=bg,surface=panel,onBackground=Color.White,onSurface=Color.White)){
