@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
 import {Activity,ArrowDownRight,ArrowUpRight,Bell,ChevronDown,Compass,ExternalLink,Gamepad2,Globe2,Heart,LayoutDashboard,Plus,RefreshCw,Search,Settings,ShieldCheck,SlidersHorizontal,Star,Trash2,TrendingUp,Trophy,X} from "lucide-react";
-const API="http://localhost:8000/api";
+const API=import.meta.env.VITE_API_BASE || "http://localhost:8000/api";
 type Game={id:number;name:string;tiny_image?:string;header_image?:string;price?:{final:number;initial:number;currency:string;final_formatted:string;discount_percent:number}|null;positive?:number;negative?:number;review_score_desc?:string;type?:string;steam_appid?:number};
 type Watch={id:number;app_id:number;name:string;header_image:string;country:string;currency:string;target_minor:number;current_minor:number|null;current_formatted:string;last_checked:string|null;active:boolean};
 type Country={code:string;name:string;currency:string};
