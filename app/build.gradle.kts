@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
  namespace = "com.steamradar.app"
  compileSdk = 35
- defaultConfig { applicationId = "com.steamradar.app"; minSdk = 26; targetSdk = 35; versionCode = 2; versionName = "2.0.0" }
+ defaultConfig { applicationId = "com.steamradar.app"; minSdk = 26; targetSdk = 35; versionCode = 3; versionName = "2.0.1" }
  buildFeatures { compose = true }
  composeOptions { kotlinCompilerExtensionVersion = "1.5.15" }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
