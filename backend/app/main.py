@@ -134,7 +134,18 @@ async def search_games(q: str = Query(min_length=2, max_length=80), country: str
     except Exception as exc:
         raise HTTPException(502, f"Steam search unavailable: {exc}")
 
-@app.get("/api/games/{app_id}")
+
+@app.get("/api/top-sellers")
+async def top_sellers(country: str = "us"):
+    """Live Steam storefront top-sellers feed; the source may return fewer than 50 entries."""
+    try:
+        data = await steam_get("api/featuredcategories", {**steam_params(country), "cc": country.lower()})
+        category = data.get("top_sellers") or data.get("top-sellers") or {}
+        items = category.get("items", []) if isinstance(category, dict) else []
+        return {"items": items, "count": len(items), "source": "Steam Store top_sellers"}
+    except Exception as exc:
+        raise HTTPException(502, f"Steam top-sellers feed unavailable: {exc}")
+\n@app.get("/api/games/{app_id}")
 async def game_details(app_id: int, country: str = "us"):
     try:
         data = await app_details(app_id, country)
@@ -162,7 +173,7 @@ def add_watch(item: WatchIn):
         duplicate = session.exec(select(Watch).where(Watch.app_id==item.app_id, Watch.country==item.country.lower(), Watch.target_minor==item.target_minor)).first()
         if duplicate:
             raise HTTPException(409, "This game and target are already monitored")
-        watch = Watch(**item.model_dump(), country=item.country.lower(), active=True)
+        payload = item.model_dump()\n        payload["country"] = item.country.lower()\n        watch = Watch(**payload, active=True)
         session.add(watch); session.commit(); session.refresh(watch)
         return watch
 
