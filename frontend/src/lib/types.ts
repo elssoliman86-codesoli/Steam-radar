@@ -1,0 +1,29 @@
+export interface Country { code: string; name: string; local_currency: string; steam_currency: string | null }
+export interface Game {
+  appid: number; name: string; image: string | null;
+  review_percent: number | null; review_count: number | null;
+  release_date: string | null; release_ts: number | null; players: number | null;
+  currency: string | null; final: number | null; initial: number | null; discount: number | null;
+  discount_since: number | null; price_at: number | null; lowest: number | null;
+}
+export interface GamePage { items: Game[]; total: number; page: number; has_more: boolean }
+export interface Status {
+  refreshing: boolean; catalog_at: number | null; error: string | null;
+  last_check: number | null; now: number; stale_after: number;
+}
+export type WatchState = "reached" | "dropped" | "waiting" | "unavailable";
+export interface Watch {
+  id: number; appid: number; country: string; country_name: string; local_currency: string;
+  mode: "target" | "any_drop"; target: number | null; target_currency: string | null;
+  name: string; image: string | null; final: number | null; initial: number | null; discount: number | null;
+  price_currency: string | null; price_at: number | null; checked_at: number | null; error: string | null;
+  current: number | null; difference: number | null; state: WatchState; added_price: number | null;
+}
+export interface GameDetail {
+  game: Game;
+  details: { name: string; description: string; developers: string[]; genres: string[]; release_date: string | null; is_free: boolean; metacritic: number | null } | null;
+  history: { currency: string; final: number; discount: number; recorded_at: number }[];
+  error: string | null;
+}
+export interface Settings { check_interval_minutes: number; telegram_configured: boolean; telegram_chat_id: string; device: boolean }
+export interface AppNotification { id: number; title: string; body: string; url: string; created_at: number }

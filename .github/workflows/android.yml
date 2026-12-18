@@ -1,0 +1,29 @@
+name: Build Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build web UI
+        working-directory: frontend
+        run: npm install && npm run build
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk Steam-Radar.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: Steam-Radar-apk, path: Steam-Radar.apk }
+      - name: Publish as a release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "apk-${{ github.run_number }}" Steam-Radar.apk --title "Steam Radar APK ${{ github.run_number }}" --notes "Debug-signed APK. Allow installs from unknown sources to install."

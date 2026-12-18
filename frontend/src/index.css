@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("/fonts/inter-regular.woff") format("woff"); }
+@font-face { font-family: "Inter"; font-weight: 500; font-display: swap; src: url("/fonts/inter-medium.woff") format("woff"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("/fonts/inter-semibold.woff") format("woff"); }
+@font-face { font-family: "Inter"; font-weight: 700; font-display: swap; src: url("/fonts/inter-bold.woff") format("woff"); }
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-ink: #090d18;
+  --color-panel: #111827;
+  --color-raised: #182235;
+  --color-edge: #222d42;
+  --color-blue: #2f7bff;
+  --color-blue-soft: #1a2c52;
+  --color-neon: #3dff8b;
+  --color-fg: #f4f7fb;
+  --color-muted: #9aa8bf;
+  --color-dim: #7686a0;
+  --color-warn: #ffb547;
+  --color-bad: #ff6b6b;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0; background: var(--color-ink); color: var(--color-fg);
+  font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1, "kern" 1;
+  overscroll-behavior-y: none;
+}
+::selection { background: rgb(47 123 255 / .45); }
+:focus-visible { outline: 2px solid var(--color-blue); outline-offset: 2px; border-radius: 8px; }
+* { scrollbar-width: thin; scrollbar-color: #2a3650 transparent; }
+
+.rail { scroll-snap-type: x proximity; scrollbar-width: none; }
+.rail::-webkit-scrollbar { display: none; }
+.rail > * { scroll-snap-align: start; }
+
+.skeleton { background: linear-gradient(90deg, #131c2e 25%, #1a2538 50%, #131c2e 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite linear; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+@keyframes sweep { to { transform: rotate(360deg); } }
+.radar-sweep { transform-origin: 32px 32px; animation: sweep 4s linear infinite; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+.modal-in { animation: rise .18s ease-out; }
+@keyframes fade { from { opacity: 0; } }
+.fade-in { animation: fade .15s ease-out; }
+
+.rank { -webkit-text-stroke: 1.5px #3a4a69; color: transparent; font-weight: 700; letter-spacing: -.04em; }
+.rank-top { -webkit-text-stroke: 1.5px var(--color-blue); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

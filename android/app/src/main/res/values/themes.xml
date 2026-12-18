@@ -1,0 +1,9 @@
+<resources>
+    <color name="ink">#090D18</color>
+    <style name="Theme.SteamRadar" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Steam Radar</string>
+    <string name="channel_alerts">Price alerts</string>
+    <string name="channel_alerts_desc">Alerts when a game reaches your target price</string>
+</resources>
