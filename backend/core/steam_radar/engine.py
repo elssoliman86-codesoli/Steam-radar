@@ -1,10 +1,14 @@
 """Catalog refresh + price monitoring. Pure logic over DB and a Steam client."""
+import json
 import logging
 import math
 import threading
 
+from urllib.parse import quote
+
 from . import notify
-from .db import now
+from .db import EPIC_BASE_ID, now
+from .epic import Epic
 from .steam import SourceError
 
 log = logging.getLogger("steam_radar")
@@ -20,6 +24,21 @@ LISTS = {
 }
 
 
+EPIC_LISTS = {   # list -> (search variables, pages of 40)
+    "epic_popular": ({"sortBy": "relevancy", "sortDir": "DESC"}, 2),
+    "epic_deals": ({"onSale": True, "sortBy": "relevancy", "sortDir": "DESC"}, 3),
+    "epic_new": ({"sortBy": "releaseDate", "sortDir": "DESC"}, 3),
+}
+
+
+def store_url(store, appid, slug, name, country):
+    if store == "epic":
+        if slug:
+            return "https://store.epicgames.com/en-US/p/%s" % slug
+        return "https://store.epicgames.com/en-US/browse?q=%s" % quote(name or "")
+    return "https://store.steampowered.com/app/%d/?cc=%s" % (appid, country.lower())
+
+
 def wilson(percent, n, z=1.96):
     """Lower bound of the positive-review ratio: few reviews => low confidence."""
     if not n or percent is None:
@@ -30,8 +49,9 @@ def wilson(percent, n, z=1.96):
 
 
 class Engine:
-    def __init__(self, db, steam, telegram=notify.send_telegram, env=None, device=False):
+    def __init__(self, db, steam, telegram=notify.send_telegram, env=None, device=False, epic=None):
         self.db, self.steam, self.telegram = db, steam, telegram
+        self.epic = epic or (Epic(steam.http) if hasattr(steam, "http") else None)
         self.env = env or {}
         self.device = device          # True inside the APK: queue native notifications
         self.webpush = None           # set by the FastAPI server when available
@@ -42,17 +62,39 @@ class Engine:
 
     # ---------- shared writes
     def upsert_game(self, c, g):
-        c.execute("""INSERT INTO games(appid,name,image,review_percent,review_count,release_date,release_ts,updated_at)
-          VALUES (:appid,:name,:image,:review_percent,:review_count,:release_date,:release_ts,:t)
+        c.execute("""INSERT INTO games(appid,name,image,review_percent,review_count,release_date,release_ts,
+            store,external,slug,developer,updated_at)
+          VALUES (:appid,:name,:image,:review_percent,:review_count,:release_date,:release_ts,
+            :store,:external,:slug,:developer,:t)
           ON CONFLICT(appid) DO UPDATE SET name=excluded.name,
             image=COALESCE(excluded.image,games.image),
             review_percent=COALESCE(excluded.review_percent,games.review_percent),
             review_count=COALESCE(excluded.review_count,games.review_count),
             release_date=COALESCE(excluded.release_date,games.release_date),
             release_ts=COALESCE(excluded.release_ts,games.release_ts),
+            slug=COALESCE(excluded.slug,games.slug), developer=COALESCE(excluded.developer,games.developer),
             updated_at=excluded.updated_at""",
-                  dict({"image": None, "review_percent": None, "review_count": None,
-                        "release_date": None, "release_ts": None}, **g, t=now()))
+                  dict({"image": None, "review_percent": None, "review_count": None, "release_date": None,
+                        "release_ts": None, "store": "steam", "external": None, "slug": None, "developer": None},
+                       **g, t=now()))
+
+    def epic_appid(self, c, external):
+        """Stable integer id for an Epic offer, in the same id space as Steam appids."""
+        c.execute("INSERT OR IGNORE INTO epic_ids(external) VALUES (?)", (external,))
+        return EPIC_BASE_ID + c.execute("SELECT id FROM epic_ids WHERE external=?", (external,)).fetchone()["id"]
+
+    def save_epic_row(self, c, r, country):
+        """Store an Epic row (game + price) and return its appid."""
+        appid = self.epic_appid(c, r["external"])
+        self.upsert_game(c, {"appid": appid, "name": r["name"], "image": r["image"], "release_date": r["release_date"],
+                             "release_ts": r["release_ts"], "store": "epic", "external": r["external"],
+                             "slug": r["slug"], "developer": r["developer"]})
+        if r["description"]:
+            c.execute("UPDATE games SET details_json=?, details_at=? WHERE appid=?", (json.dumps({
+                "name": r["name"], "description": r["description"], "developers": [r["developer"]] if r["developer"] else [],
+                "genres": [], "release_date": r["release_date"], "is_free": False, "metacritic": None}), now(), appid))
+        self.save_price(c, appid, country, r["price"])
+        return appid
 
     def save_price(self, c, appid, country, p):
         t = now()
@@ -146,13 +188,58 @@ class Engine:
             self.db.set_setting("catalog_at:" + country, now())
         self.db.set_setting("catalog_try:" + country, now())
 
-    def ensure_catalog(self, country, force=False):
+    def refresh_epic(self, country):
+        errors, stored = [], 0
+        lists = {}
+        try:
+            free = self.epic.free(country)
+            free.sort(key=lambda r: (min(f[0] for f in r["free"]) != "now", min((f[2] or 0) for f in r["free"])))
+            lists["epic_free"] = free
+        except SourceError as e:
+            errors.append("free games: %s" % e)
+        for name, (variables, pages) in EPIC_LISTS.items():
+            try:
+                lists[name] = self.epic.browse(country, pages=pages, **variables)
+            except SourceError as e:
+                errors.append("%s: %s" % (name.replace("epic_", ""), e))
+        # the free-games feed is written last: it is the authority on what is free this very moment
+        for name, rows in sorted(lists.items(), key=lambda kv: kv[0] == "epic_free"):
+            with self.db.tx() as c:
+                c.execute("DELETE FROM list_items WHERE list=? AND country=?", (name, country))
+                if name == "epic_free":
+                    c.execute("DELETE FROM promotions WHERE country=?", (country,))
+                seen = set()
+                for r in rows:
+                    appid = self.save_epic_row(c, r, country)
+                    if appid in seen:
+                        continue
+                    seen.add(appid)
+                    c.execute("INSERT INTO list_items VALUES (?,?,?,?,?)", (name, country, appid, len(seen), now()))
+                    if name == "epic_free":
+                        for kind, start, end in r["free"]:
+                            c.execute("""INSERT OR REPLACE INTO promotions(appid,country,kind,starts_at,ends_at,fetched_at)
+                              VALUES (?,?,?,?,?,?)""", (appid, country, kind, start, end, now()))
+            stored += 1
+        self.db.set_setting("epic_error:" + country, "; ".join(errors))
+        if stored:
+            self.db.set_setting("epic_at:" + country, now())
+        self.db.set_setting("epic_try:" + country, now())
+
+    def catalog_state(self, store, country):
+        """(refreshed_at, last_attempt_at, error) for a store's catalog in a country."""
+        pre = "epic_" if store == "epic" else "catalog_"
+        tried = "epic_try:" if store == "epic" else "catalog_try:"
+        err = "epic_error:" if store == "epic" else "catalog_error:"
+        return (int(self.db.setting(pre + "at:" + country, 0)), int(self.db.setting(tried + country, 0)),
+                self.db.setting(err + country) or None)
+
+    def ensure_catalog(self, country, force=False, store="steam"):
         """Start a background refresh when data is stale. Never blocks the caller."""
-        at = int(self.db.setting("catalog_at:" + country, 0))
-        tried = int(self.db.setting("catalog_try:" + country, 0))
+        at, tried, _ = self.catalog_state(store, country)
         due = force or (now() - at > CATALOG_TTL and now() - tried > 300)
+        key = (store, country)
         with self._state_lock:
-            t = self._refreshing.get(country)
+            t = self._refreshing.get(key)
             if t and t.is_alive():
                 return True
             if not due:
@@ -160,14 +247,14 @@ class Engine:
 
             def work():
                 try:
-                    self.refresh_catalog(country)
+                    (self.refresh_epic if store == "epic" else self.refresh_catalog)(country)
                 except Exception as e:
-                    log.warning("catalog %s: %s", country, e)
-                    self.db.set_setting("catalog_error:" + country, str(e))
-                    self.db.set_setting("catalog_try:" + country, now())
+                    log.warning("catalog %s %s: %s", store, country, e)
+                    self.db.set_setting(("epic_error:" if store == "epic" else "catalog_error:") + country, str(e))
+                    self.db.set_setting(("epic_try:" if store == "epic" else "catalog_try:") + country, now())
 
             t = threading.Thread(target=work, daemon=True)
-            self._refreshing[country] = t
+            self._refreshing[key] = t
             t.start()
             return True
 
@@ -183,15 +270,20 @@ class Engine:
 
     def check_all(self):
         with self._check_lock:
-            watches = self.db.all("SELECT * FROM watchlist")
-            by_country = {}
+            watches = self.db.all("""SELECT w.id, w.appid, w.country, g.store, g.external FROM watchlist w
+              JOIN games g ON g.appid=w.appid""")
+            by_group = {}
             for w in watches:
-                by_country.setdefault(w["country"], []).append(w)
+                by_group.setdefault((w["store"], w["country"]), []).append(w)
             rates = self.rates() if watches else {}
             created = 0
-            for country, group in by_country.items():
+            for (store, country), group in by_group.items():
                 try:
-                    prices = self.steam.prices(sorted({w["appid"] for w in group}), country)
+                    if store == "epic":
+                        offers = {w["appid"]: tuple(w["external"].split(":", 1)) for w in group if w["external"]}
+                        prices = self.epic.offer_prices(offers, country)
+                    else:
+                        prices = self.steam.prices(sorted({w["appid"] for w in group}), country)
                 except SourceError as e:
                     with self.db.tx() as c:
                         c.executemany("UPDATE watchlist SET error=? WHERE id=?", [(str(e), w["id"]) for w in group])
@@ -205,13 +297,13 @@ class Engine:
     def _evaluate(self, watch_id, prices, rates):
         with self.db.tx() as c:
             c.execute("BEGIN IMMEDIATE")
-            w = c.execute("""SELECT w.*, g.name, co.name AS country_name FROM watchlist w
+            w = c.execute("""SELECT w.*, g.name, g.store, g.slug, co.name AS country_name FROM watchlist w
               JOIN games g ON g.appid=w.appid JOIN countries co ON co.code=w.country
               WHERE w.id=?""", (watch_id,)).fetchone()
             if not w:  # deleted while we were fetching
                 return 0
             if w["appid"] not in prices:
-                c.execute("UPDATE watchlist SET error=? WHERE id=?", ("Steam returned no data for this game", w["id"]))
+                c.execute("UPDATE watchlist SET error=? WHERE id=?", ("The store returned no data for this game", w["id"]))
                 return 0
             p = prices[w["appid"]]
             self.save_price(c, w["appid"], w["country"], p)
@@ -250,7 +342,7 @@ class Engine:
             if w["mode"] == "target":
                 lines.append("Target: " + fmt(w["target"], w["target_currency"]))
             lines += ["Country: " + w["country_name"], "", headline]
-            url = "https://store.steampowered.com/app/%d/?cc=%s" % (w["appid"], w["country"].lower())
+            url = store_url(w["store"], w["appid"], w["slug"], w["name"], w["country"])
             for ch in self.channels():
                 c.execute("""INSERT INTO notifications(watch_id,appid,country,channel,title,body,url,price,created_at)
                   VALUES (?,?,?,?,?,?,?,?,?)""", (w["id"], w["appid"], w["country"], ch,

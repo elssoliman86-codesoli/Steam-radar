@@ -33,7 +33,8 @@ function Inner({ game, edit, closeWatch, countries, current, reloadWatches, toas
     return () => ac.abort();
   }, [game.appid, country]);
 
-  const steamCur = live?.currency ?? c?.steam_currency ?? null;
+  const steamCur = live?.currency ?? (game.store === "epic" ? null : c?.steam_currency) ?? null;
+  const storeLabel = game.store === "epic" ? "Epic Games" : "Steam";
   const options = useMemo(() => {
     const set = new Set<string>();
     if (steamCur) set.add(steamCur);
@@ -99,7 +100,7 @@ function Inner({ game, edit, closeWatch, countries, current, reloadWatches, toas
                 </select>
               </div>
               {steamCur && c && c.local_currency !== steamCur && (
-                <p className="flex gap-1.5 text-xs text-dim"><LuInfo size={13} className="mt-0.5 shrink-0" />Steam sells in {steamCur} in {c.name}. A target in {c.local_currency} is compared using the latest exchange rate.</p>
+                <p className="flex gap-1.5 text-xs text-dim"><LuInfo size={13} className="mt-0.5 shrink-0" />{storeLabel} sells in {steamCur} in {c.name}. A target in {c.local_currency} is compared using the latest exchange rate.</p>
               )}
               {converted != null && <p className="text-xs text-muted">Now ≈ {amount(converted, cur)}</p>}
               {already && <p className="text-xs text-warn">The price is already at or below this target, so you'll be alerted right away.</p>}

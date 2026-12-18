@@ -54,6 +54,8 @@ class Base(unittest.TestCase):
         self.e.db.set_setting("telegram_chat_id", "42")
 
     def tearDown(self):
+        for t in list(self.e._refreshing.values()):   # background catalog refreshes must finish before the DB is removed
+            t.join(5)
         self.tmp.cleanup()
 
     def add(self, country="EG", **kw):

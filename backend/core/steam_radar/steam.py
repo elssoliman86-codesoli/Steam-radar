@@ -27,7 +27,8 @@ def _ssl_context():
 
 
 class Http:
-    MIN_GAP = {"store.steampowered.com": 1.6, "api.steampowered.com": 0.5}
+    MIN_GAP = {"store.steampowered.com": 1.6, "api.steampowered.com": 0.5,
+               "store.epicgames.com": 1.5, "store-site-backend-static.ak.epicgames.com": 1.0}
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -41,14 +42,19 @@ class Http:
             self._next[host] = at + self.MIN_GAP.get(host, 0.2)
         time.sleep(max(0, at - t))
 
-    def json(self, url, params=None):
+    def json(self, url, params=None, payload=None):
+        """GET, or POST of a JSON payload. Retries 429/5xx, raises SourceError with a readable reason."""
         if params:
             url += "?" + urllib.parse.urlencode(params)
         host = urllib.parse.urlparse(url).netloc
+        body = json.dumps(payload).encode() if payload is not None else None
+        headers = {"User-Agent": "SteamRadar/1.0"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
         last = None
         for attempt in range(3):
             self._wait(host)
-            req = urllib.request.Request(url, headers={"User-Agent": "SteamRadar/1.0"})
+            req = urllib.request.Request(url, data=body, headers=headers)
             try:
                 with urllib.request.urlopen(req, timeout=20, context=self._ctx) as r:
                     return json.loads(r.read().decode("utf-8"))

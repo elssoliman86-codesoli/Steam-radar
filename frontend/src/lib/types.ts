@@ -1,6 +1,9 @@
+export type Store = "steam" | "epic";
 export interface Country { code: string; name: string; local_currency: string; steam_currency: string | null }
 export interface Game {
   appid: number; name: string; image: string | null;
+  store: Store; slug: string | null; developer: string | null;
+  free_kind: "now" | "upcoming" | null; free_start: number | null; free_end: number | null;
   review_percent: number | null; review_count: number | null;
   release_date: string | null; release_ts: number | null; players: number | null;
   currency: string | null; final: number | null; initial: number | null; discount: number | null;
@@ -15,7 +18,8 @@ export type WatchState = "reached" | "dropped" | "waiting" | "unavailable";
 export interface Watch {
   id: number; appid: number; country: string; country_name: string; local_currency: string;
   mode: "target" | "any_drop"; target: number | null; target_currency: string | null;
-  name: string; image: string | null; final: number | null; initial: number | null; discount: number | null;
+  name: string; image: string | null; store: Store; slug: string | null;
+  final: number | null; initial: number | null; discount: number | null;
   price_currency: string | null; price_at: number | null; checked_at: number | null; error: string | null;
   current: number | null; difference: number | null; state: WatchState; added_price: number | null;
 }

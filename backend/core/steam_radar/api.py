@@ -3,7 +3,7 @@ import json
 import re
 import threading
 
-from .db import now
+from .db import EPIC_BASE_ID, now
 from .engine import convert, wilson
 from .steam import SourceError
 
@@ -19,6 +19,7 @@ class ApiError(Exception):
 class Api:
     def __init__(self, engine, on_interval_change=lambda: None):
         self.e, self.db = engine, engine.db
+        self._search_cache = {}
         self.on_interval_change = on_interval_change
 
     def dispatch(self, method, path, query, body):
@@ -48,6 +49,13 @@ class Api:
                     return 502, {"error": str(ex)}
         return 404, {"error": "Not found"}
 
+    @staticmethod
+    def _store(q):
+        store = q.get("store") or "steam"
+        if store not in ("steam", "epic"):
+            raise ApiError(400, "Unknown store")
+        return store
+
     def _country(self, code):
         code = str(code or "EG").upper()
         row = self.db.one("SELECT * FROM countries WHERE code=?", code)
@@ -60,35 +68,57 @@ class Api:
 
     def status(self, q, b):
         c = self._country(q.get("country"))["code"]
-        running = self.e.ensure_catalog(c)
-        return {"refreshing": running,
-                "catalog_at": int(self.db.setting("catalog_at:" + c, 0)) or None,
-                "error": self.db.setting("catalog_error:" + c) or None,
+        store = self._store(q)
+        running = self.e.ensure_catalog(c, store=store)
+        at, _, err = self.e.catalog_state(store, c)
+        return {"refreshing": running, "catalog_at": at or None, "error": err,
                 "last_check": int(self.db.setting("last_check", 0)) or None,
                 "now": now(), "stale_after": STALE_AFTER}
 
     def refresh(self, q, b):
         c = self._country(b.get("country"))["code"]
-        last = int(self.db.setting("catalog_try:" + c, 0))
-        self.e.ensure_catalog(c, force=now() - last > 60)
+        store = self._store(b)
+        last = self.e.catalog_state(store, c)[1]
+        self.e.ensure_catalog(c, force=now() - last > 60, store=store)
         if self.db.one("SELECT 1 FROM watchlist LIMIT 1") and now() - int(self.db.setting("last_check", 0)) > 60:
             threading.Thread(target=self.e.check_all, daemon=True).start()
         return {"ok": True}
 
     SELECT = """SELECT g.appid,g.name,g.image,g.review_percent,g.review_count,g.release_date,g.release_ts,g.players,
+      g.store,g.slug,g.developer,
       p.currency,p.final,p.initial,p.discount,p.discount_since,p.updated_at AS price_at,
-      (SELECT MIN(h.final) FROM price_history h WHERE h.appid=g.appid AND h.country=:country AND h.currency=p.currency) AS lowest
-      FROM games g LEFT JOIN prices p ON p.appid=g.appid AND p.country=:country"""
+      (SELECT MIN(h.final) FROM price_history h WHERE h.appid=g.appid AND h.country=:country AND h.currency=p.currency) AS lowest,
+      fr.kind AS free_kind, fr.starts_at AS free_start, fr.ends_at AS free_end
+      FROM games g LEFT JOIN prices p ON p.appid=g.appid AND p.country=:country
+      LEFT JOIN promotions fr ON fr.appid=g.appid AND fr.country=:country AND fr.ends_at > :now
+        AND fr.kind=(SELECT MIN(kind) FROM promotions x WHERE x.appid=g.appid AND x.country=:country AND x.ends_at > :now)"""
+
+    def _fetch_games(self, ids, country):
+        if not ids:
+            return []
+        with self.db.tx() as c:
+            sql = self.SELECT + " WHERE g.appid IN (%s)" % ",".join(str(int(i)) for i in ids)
+            return [dict(r) for r in c.execute(sql, {"country": country, "now": now()})]
 
     def games(self, q, b):
         country = self._country(q.get("country"))["code"]
         section = q.get("section", "popular")
         page = max(0, int(q.get("page", 0) or 0))
         term = (q.get("q") or "").strip()
-        self.e.ensure_catalog(country)
+        store = self._store(q)
+        if section.startswith("epic_"):
+            store = "epic"
+        self.e.ensure_catalog(country, store=store)
         positions = {}
-        if term:
-            rows = self.e.steam.search(country, count=50, term=term)
+        if term and store == "epic":
+            if not self.e.epic:
+                raise ApiError(502, "Epic Games support is not available")
+            rows = self._cached(("epic", country, term.lower()), lambda: self.e.epic.search(country, term))
+            with self.db.tx() as c:
+                for i, r in enumerate(rows):
+                    positions.setdefault(self.e.save_epic_row(c, r, country), i)
+        elif term:
+            rows = self._cached(("steam", country, term.lower()), lambda: self.e.steam.search(country, count=50, term=term))
             currency = self.e.steam_currency(country)
             with self.db.tx() as c:
                 for i, r in enumerate(rows):
@@ -98,22 +128,16 @@ class Api:
                                       {"currency": currency, "final": r["final"], "initial": r["initial"], "discount": r["discount"]})
                     positions.setdefault(r["appid"], i)
         else:
-            source = {"popular": "popular", "top_rated": "top_rated", "trending": "trending",
-                      "deals": "deals", "recent": "deals", "top50": None}
+            source = {"popular": ["popular"], "top_rated": ["top_rated"], "trending": ["trending"],
+                      "deals": ["deals"], "recent": ["deals"], "top50": ["popular", "top_rated", "trending", "deals"],
+                      "epic_free": ["epic_free"], "epic_popular": ["epic_popular"], "epic_deals": ["epic_deals"],
+                      "epic_new": ["epic_new"]}
             if section not in source:
                 raise ApiError(400, "Unknown section")
-            sql, args = "SELECT appid, MIN(position) AS pos FROM list_items WHERE country=?", [country]
-            if source[section]:
-                sql += " AND list=?"
-                args.append(source[section])
-            for r in self.db.all(sql + " GROUP BY appid", *args):
+            sql = "SELECT appid, MIN(position) AS pos FROM list_items WHERE country=? AND list IN (%s)" % ",".join("?" * len(source[section]))
+            for r in self.db.all(sql + " GROUP BY appid", country, *source[section]):
                 positions[r["appid"]] = r["pos"]
-        games = []
-        ids = list(positions)
-        if ids:
-            with self.db.tx() as c:
-                sql = self.SELECT + " WHERE g.appid IN (%s)" % ",".join(str(int(i)) for i in ids)
-                games = [dict(r) for r in c.execute(sql, {"country": country})]
+        games = self._fetch_games(list(positions), country)
         games.sort(key=lambda g: positions[g["appid"]])
 
         def popularity(g):
@@ -133,6 +157,15 @@ class Api:
             elif section == "deals":
                 games = [g for g in games if g["discount"]]
                 games.sort(key=lambda g: (g["discount"], savings(g)), reverse=True)
+            elif section == "epic_free":
+                games = [g for g in games if g["free_kind"]]
+                games.sort(key=lambda g: (g["free_kind"] != "now", g["free_end"] or 0))
+            elif section == "epic_deals":
+                games = [g for g in games if g["discount"]]
+                games.sort(key=lambda g: (g["discount"], savings(g)), reverse=True)
+            elif section == "epic_new":
+                games = [g for g in games if g["release_ts"] and g["release_ts"] <= now()]
+                games.sort(key=lambda g: g["release_ts"], reverse=True)
             elif section == "recent":
                 games = [g for g in games if g["discount"]]
                 games.sort(key=lambda g: (-(g["discount_since"] or 0), positions[g["appid"]]))
@@ -171,8 +204,21 @@ class Api:
         return {"items": games[page * PAGE:(page + 1) * PAGE], "total": len(games), "page": page,
                 "has_more": (page + 1) * PAGE < len(games)}
 
+    def _cached(self, key, fn, ttl=300):
+        """Tiny in-memory cache so repeated searches don't hit the stores."""
+        hit = self._search_cache.get(key)
+        if hit and now() - hit[0] < ttl:
+            return hit[1]
+        value = fn()
+        if len(self._search_cache) > 200:
+            self._search_cache.clear()
+        self._search_cache[key] = (now(), value)
+        return value
+
     def _load_game(self, appid):
         g = self.db.one("SELECT * FROM games WHERE appid=?", appid)
+        if g and g["store"] == "epic":   # Epic details are stored when the game is first listed
+            return (json.loads(g["details_json"]) if g["details_json"] else None), None
         if g and g["details_json"] and now() - (g["details_at"] or 0) < 86400:
             return json.loads(g["details_json"]), None
         try:
@@ -188,16 +234,17 @@ class Api:
         country = self._country(q.get("country"))["code"]
         details, error = self._load_game(appid)
         try:
-            prices = self.e.steam.prices([appid], country) if self._price_is_old(appid, country) else {}
+            prices = self._live_prices(appid, country) if self._price_is_old(appid, country) else {}
             if appid in prices and self.db.one("SELECT 1 FROM games WHERE appid=?", appid):
                 with self.db.tx() as c:
                     self.e.save_price(c, appid, country, prices[appid])
         except SourceError as ex:
             error = error or str(ex)
-        g = self.db.one(self.SELECT.replace(":country", "'%s'" % country) + " WHERE g.appid=?", appid)
+        found = self._fetch_games([appid], country)
+        g = found[0] if found else None
         if not g:
             raise ApiError(502 if error else 404, error or "Game not found")
-        if g["review_count"] is None:
+        if g["store"] == "steam" and g["review_count"] is None:
             try:
                 r = self.e.steam.reviews(appid)
                 if r:
@@ -210,6 +257,12 @@ class Api:
           WHERE appid=? AND country=? ORDER BY id DESC LIMIT 200""", appid, country)
         return {"game": g, "details": details, "history": history[::-1], "error": error}
 
+    def _live_prices(self, appid, country):
+        row = self.db.one("SELECT store, external FROM games WHERE appid=?", appid)
+        if row and row["store"] == "epic":
+            return self.e.epic.offer_prices({appid: tuple(row["external"].split(":", 1))}, country) if row["external"] else {}
+        return self.e.steam.prices([appid], country)
+
     def _price_is_old(self, appid, country):
         r = self.db.one("SELECT updated_at FROM prices WHERE appid=? AND country=?", appid, country)
         return not r or now() - r["updated_at"] > 900
@@ -217,7 +270,7 @@ class Api:
     # ---------- watchlist
     def watchlist(self, q, b):
         rates = self.e.rates()
-        rows = self.db.all("""SELECT w.*, g.name, g.image, co.name AS country_name, co.local_currency,
+        rows = self.db.all("""SELECT w.*, g.name, g.image, g.store, g.slug, co.name AS country_name, co.local_currency,
           p.final, p.initial, p.discount, p.currency AS price_currency, p.updated_at AS price_at
           FROM watchlist w JOIN games g ON g.appid=w.appid JOIN countries co ON co.code=w.country
           LEFT JOIN prices p ON p.appid=w.appid AND p.country=w.country ORDER BY w.created_at DESC, w.id DESC""")
@@ -241,7 +294,9 @@ class Api:
                 w["state"] = "waiting"
         return {"items": rows}
 
-    def _validate_watch(self, b, country_row, steam_currency):
+    def _validate_watch(self, b, country_row, currencies):
+        """currencies: the store's currencies that make sense for this game; the country's local currency is also allowed."""
+        currencies = [c for c in currencies if c]
         mode = b.get("mode")
         if mode not in ("target", "any_drop"):
             raise ApiError(400, "Choose an alert type")
@@ -253,8 +308,8 @@ class Api:
             raise ApiError(400, "Enter a target price") from None
         if not 0 < target < 1e12:
             raise ApiError(400, "Target price must be greater than zero")
-        cur = b.get("target_currency") or steam_currency
-        if cur not in (steam_currency, country_row["local_currency"]):
+        cur = b.get("target_currency") or (currencies[0] if currencies else country_row["local_currency"])
+        if cur not in currencies and cur != country_row["local_currency"]:
             raise ApiError(400, "Unsupported target currency")
         return mode, target, cur
 
@@ -264,15 +319,20 @@ class Api:
             appid = int(b.get("appid"))
         except (TypeError, ValueError):
             raise ApiError(400, "Invalid game") from None
-        steam_cur = self.e.steam_currency(country["code"])
-        mode, target, cur = self._validate_watch(b, country, steam_cur)
         if self.db.one("SELECT 1 FROM watchlist WHERE appid=? AND country=?", appid, country["code"]):
             raise ApiError(409, "This game is already watched in %s. Edit it from My Watchlist, or pick another country." % country["name"])
-        prices = self.e.steam.prices([appid], country["code"])
+        game = self.db.one("SELECT store FROM games WHERE appid=?", appid)
+        if game is None and appid >= EPIC_BASE_ID:
+            raise ApiError(404, "Game not found")
+        prices = self._live_prices(appid, country["code"])
         if appid not in prices:
-            raise ApiError(502, "Steam returned no data for this game")
+            raise ApiError(502, "The store returned no data for this game")
         p = prices[appid]
-        if not self.db.one("SELECT 1 FROM games WHERE appid=?", appid):
+        currencies = [p["currency"]] if p else []
+        if not game or game["store"] == "steam":
+            currencies.append(self.e.steam_currency(country["code"]))
+        mode, target, cur = self._validate_watch(b, country, currencies)
+        if not game:
             _, err = self._load_game(appid)
             if err:
                 raise ApiError(502, err)
@@ -292,7 +352,11 @@ class Api:
         if not w:
             raise ApiError(404, "Watch not found")
         country = self._country(w["country"])
-        mode, target, cur = self._validate_watch(b, country, self.e.steam_currency(w["country"]))
+        game = self.db.one("SELECT store FROM games WHERE appid=?", w["appid"])
+        currencies = [w["currency"], w["target_currency"]]
+        if game and game["store"] == "steam":
+            currencies.append(self.e.steam_currency(w["country"]))
+        mode, target, cur = self._validate_watch(b, country, currencies)
         self.db.run("UPDATE watchlist SET mode=?, target=?, target_currency=?, last_alert_price=NULL, error=NULL WHERE id=?",
                     mode, target, cur, wid)
         return {"ok": True}

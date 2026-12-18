@@ -1,8 +1,7 @@
 import { ReactNode, useEffect, useState } from "react";
-import { LuBadgePercent, LuBookmarkCheck, LuBookmarkPlus, LuChevronRight, LuFlame, LuHistory, LuStar, LuThumbsUp, LuTrendingUp, LuTrophy, LuUsers } from "react-icons/lu";
+import { LuBadgePercent, LuGift, LuSparkles, LuBookmarkCheck, LuBookmarkPlus, LuChevronRight, LuFlame, LuHistory, LuStar, LuThumbsUp, LuTrendingUp, LuTrophy, LuUsers } from "react-icons/lu";
 import GameGrid from "../components/GameGrid";
-import { Cover, Price } from "../components/GameCard";
-import GameCard from "../components/GameCard";
+import GameCard, { Cover, FreeCard, Price } from "../components/GameCard";
 import { CardSkeleton, Empty, ErrorBox } from "../components/ui";
 import { compact } from "../lib/format";
 import { useApp } from "../lib/store";
@@ -13,6 +12,7 @@ import { Controls, SECTIONS, useControls } from "./Section";
 const ICONS: Record<string, ReactNode> = {
   popular: <LuUsers size={18} />, top_rated: <LuStar size={18} />, trending: <LuTrendingUp size={18} />,
   deals: <LuBadgePercent size={18} />, recent: <LuHistory size={18} />,
+  epic_popular: <LuUsers size={18} />, epic_deals: <LuBadgePercent size={18} />, epic_new: <LuSparkles size={18} />,
 };
 
 function Rail({ id }: { id: string }) {
@@ -23,7 +23,7 @@ function Rail({ id }: { id: string }) {
     <section aria-label={meta.title}>
       <div className="mb-3 flex items-center justify-between">
         <h2 className="flex items-center gap-2.5 text-lg font-semibold tracking-tight"><span className="text-blue">{ICONS[id]}</span>{meta.title}</h2>
-        <a href={`#/section/${id}`} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-panel hover:text-fg">View All<LuChevronRight size={15} /></a>
+        <a href={`#/section/${id}`} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-panel hover:text-fg">View All<LuChevronRight size={15} /></a>
       </div>
       {s.error && !s.items.length ? <ErrorBox message={s.error} onRetry={s.reload} /> : (
         <div className="rail -mx-4 flex gap-4 overflow-x-auto px-4 pb-2 lg:mx-0 lg:px-0">
@@ -100,22 +100,67 @@ function Top50() {
 
 function Search({ q }: { q: string }) {
   const c = useControls();
-  const s = usePaged({ section: "popular", q, ...c.params });
+  const { store } = useApp();
+  const s = usePaged({ section: store === "epic" ? "epic_popular" : "popular", q, ...c.params });
   return (
     <div className="space-y-5">
       <h2 className="text-xl font-semibold tracking-tight">Results for "{q}"</h2>
-      <Controls {...c} />
+      <Controls {...c} epic={store === "epic"} />
       <GameGrid s={s} searching />
     </div>
   );
 }
 
-export default function Discover({ query }: { query: string }) {
-  if (query.trim().length >= 2) return <Search q={query.trim()} />;
+function StoreTabs() {
+  const { store, setStore } = useApp();
   return (
-    <div className="space-y-10">
-      <Top50 />
-      {Object.keys(SECTIONS).map((id) => <Rail key={id} id={id} />)}
+    <div role="tablist" aria-label="Store" className="inline-flex rounded-xl bg-panel p-1">
+      {([["steam", "Steam"], ["epic", "Epic Games"]] as const).map(([v, label]) => (
+        <button key={v} role="tab" aria-selected={store === v} onClick={() => setStore(v)}
+          className={`rounded-lg px-4 py-1.5 text-sm font-medium ${store === v ? "bg-blue text-white" : "text-muted hover:text-fg"}`}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+function FreeGames() {
+  const s = usePaged({ section: "epic_free" });
+  return (
+    <section aria-labelledby="free">
+      <div className="mb-3 flex items-end justify-between">
+        <div>
+          <h2 id="free" className="flex items-center gap-2.5 text-xl font-bold tracking-tight"><span className="text-neon"><LuGift size={20} /></span>Free Games</h2>
+          <p className="mt-1 text-sm text-muted">Epic's weekly free games. Claim them before they end.</p>
+        </div>
+        <a href="#/section/epic_free" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-panel hover:text-fg">View All<LuChevronRight size={15} /></a>
+      </div>
+      {s.error && !s.items.length ? <ErrorBox message={s.error} onRetry={s.reload} /> :
+        !s.loading && !s.items.length ? <Empty icon={<LuGift size={22} />} title="No free games listed right now">Epic usually swaps its free games every Thursday. This updates by itself.</Empty> : (
+          <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {s.items.map((g) => <FreeCard key={g.appid} game={g} />)}
+            {s.loading && Array.from({ length: 3 }, (_, i) => <CardSkeleton key={i} />)}
+          </div>
+        )}
+    </section>
+  );
+}
+
+export default function Discover({ query }: { query: string }) {
+  const { store } = useApp();
+  return (
+    <div className="space-y-8">
+      <StoreTabs />
+      {query.trim().length >= 2 ? <Search q={query.trim()} /> : store === "epic" ? (
+        <div className="space-y-10">
+          <FreeGames />
+          {["epic_popular", "epic_deals", "epic_new"].map((id) => <Rail key={id} id={id} />)}
+        </div>
+      ) : (
+        <div className="space-y-10">
+          <Top50 />
+          {["popular", "top_rated", "trending", "deals", "recent"].map((id) => <Rail key={id} id={id} />)}
+        </div>
+      )}
     </div>
   );
 }

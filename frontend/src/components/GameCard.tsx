@@ -1,13 +1,18 @@
 import { useState } from "react";
 import { LuBookmarkCheck, LuBookmarkPlus, LuExternalLink, LuThumbsUp, LuUsers } from "react-icons/lu";
-import { ago, compact, cover, freshness, money, steamUrl } from "../lib/format";
+import { ago, compact, cover, freshness, money, storeName, storeUrl, when } from "../lib/format";
 import { useApp } from "../lib/store";
 import type { Game } from "../lib/types";
 
-export function Cover({ game, className = "" }: { game: Pick<Game, "appid" | "name" | "image">; className?: string }) {
-  const [src, setSrc] = useState(cover(game.appid));
+export function StoreBadge({ store, className = "" }: { store: "steam" | "epic"; className?: string }) {
+  if (store !== "epic") return null;
+  return <span className={`rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 ${className}`}>EPIC</span>;
+}
+
+export function Cover({ game, className = "" }: { game: Pick<Game, "appid" | "name" | "image"> & { store?: "steam" | "epic" }; className?: string }) {
+  const [src, setSrc] = useState(cover(game));
   const [dead, setDead] = useState(false);
-  if (dead) return <div className={`grid place-items-center bg-raised text-dim text-xs p-2 text-center ${className}`}>{game.name}</div>;
+  if (dead || !src) return <div className={`grid place-items-center bg-raised text-dim text-xs p-2 text-center ${className}`}>{game.name}</div>;
   return <img src={src} alt="" loading="lazy" decoding="async" className={`object-cover bg-raised ${className}`}
     onError={() => { if (game.image && src !== game.image) setSrc(game.image); else setDead(true); }} />;
 }
@@ -24,6 +29,16 @@ export function Price({ game, big = false }: { game: Game; big?: boolean }) {
         {sale && <div className="text-xs text-dim line-through">{money(game.initial, game.currency)}</div>}
         <div className={`font-semibold ${big ? "text-2xl" : "text-base"} ${sale ? "text-neon" : ""}`}>{free ? "Free" : money(game.final, game.currency)}</div>
       </div>
+    </div>
+  );
+}
+
+export function FreeNote({ game }: { game: Game }) {
+  if (!game.free_kind) return null;
+  const now = game.free_kind === "now";
+  return (
+    <div className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${now ? "bg-neon/15 text-neon" : "bg-blue-soft text-[#9cc0ff]"}`}>
+      {now ? `Free now · until ${when(game.free_end)}` : `Free from ${when(game.free_start)}`}
     </div>
   );
 }
@@ -49,8 +64,9 @@ export default function GameCard({ game, className = "" }: { game: Game; classNa
   const watched = isWatched(game.appid);
   return (
     <article className={`group relative flex flex-col rounded-2xl bg-panel border border-edge overflow-hidden transition-colors hover:border-[#35466a] ${className}`}>
-      <a href={`#/game/${game.appid}`} className="block" aria-label={`${game.name} details`}>
+      <a href={`#/game/${game.appid}`} className="relative block" aria-label={`${game.name} details`}>
         <Cover game={game} className="w-full aspect-[460/215]" />
+        <StoreBadge store={game.store} className="absolute left-2 top-2" />
       </a>
       <div className="flex flex-1 flex-col gap-2.5 p-3.5">
         <div className="min-h-[2.6rem]">
@@ -59,10 +75,12 @@ export default function GameCard({ game, className = "" }: { game: Game; classNa
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted min-h-4">
           {game.review_percent != null && game.review_count ? (
             <span className="inline-flex items-center gap-1"><LuThumbsUp size={12} className={game.review_percent >= 70 ? "text-neon" : game.review_percent >= 40 ? "text-warn" : "text-bad"} />{game.review_percent}% · {compact(game.review_count)}</span>
-          ) : <span className="text-dim">No reviews yet</span>}
+          ) : game.store === "epic" ? <span className="truncate text-dim">{game.developer ?? "Epic Games Store"}</span>
+            : <span className="text-dim">No reviews yet</span>}
           {game.players ? <span className="inline-flex items-center gap-1"><LuUsers size={12} />{compact(game.players)} playing</span> : null}
         </div>
         <div className="mt-auto space-y-2">
+          <FreeNote game={game} />
           <Price game={game} />
           <PriceMeta game={game} />
         </div>
@@ -70,7 +88,7 @@ export default function GameCard({ game, className = "" }: { game: Game; classNa
           <button onClick={() => openWatch(game)} className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${watched ? "bg-blue-soft text-[#9cc0ff] hover:bg-[#213a6b]" : "bg-blue text-white hover:bg-[#4a8dff]"}`}>
             {watched ? <LuBookmarkCheck size={15} /> : <LuBookmarkPlus size={15} />}{watched ? "Watching" : "Add to Watchlist"}
           </button>
-          <a href={steamUrl(game.appid, country)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${game.name} on Steam Store`} title="Steam Store"
+          <a href={storeUrl(game, country)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${game.name} on ${storeName(game.store)}`} title={storeName(game.store)}
             className="grid place-items-center rounded-lg bg-raised px-3 text-muted hover:bg-edge hover:text-fg"><LuExternalLink size={15} /></a>
         </div>
       </div>
@@ -78,3 +96,29 @@ export default function GameCard({ game, className = "" }: { game: Game; classNa
   );
 }
 
+
+/** Larger card for Epic's weekly free games. */
+export function FreeCard({ game }: { game: Game }) {
+  const { country } = useApp();
+  const now = game.free_kind === "now";
+  return (
+    <article className="flex flex-col overflow-hidden rounded-2xl border border-edge bg-panel">
+      <a href={`#/game/${game.appid}`} className="relative block" aria-label={`${game.name} details`}>
+        <Cover game={game} className="w-full aspect-[460/215]" />
+        <StoreBadge store="epic" className="absolute left-2 top-2" />
+        <span className={`absolute right-2 top-2 rounded-md px-2 py-0.5 text-xs font-bold ${now ? "bg-neon text-ink" : "bg-blue text-white"}`}>{now ? "FREE NOW" : "COMING NEXT"}</span>
+      </a>
+      <div className="flex flex-1 flex-col gap-2 p-3.5">
+        <a href={`#/game/${game.appid}`} className="line-clamp-2 font-medium leading-snug hover:text-blue">{game.name}</a>
+        <p className="text-xs text-muted">{now ? `Claim until ${when(game.free_end)}` : `Free from ${when(game.free_start)} until ${when(game.free_end)}`}</p>
+        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+          <span className="text-sm text-dim">{game.initial ? <>Normally <span className="line-through">{money(game.initial, game.currency)}</span></> : ""}</span>
+          <a href={storeUrl(game, country)} target="_blank" rel="noopener noreferrer"
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${now ? "bg-neon text-ink hover:brightness-110" : "bg-raised hover:bg-edge"}`}>
+            <LuExternalLink size={14} />{now ? "Claim on Epic" : "View on Epic"}
+          </a>
+        </div>
+      </div>
+    </article>
+  );
+}

@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   endpoint TEXT PRIMARY KEY, subscription TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS epic_ids (id INTEGER PRIMARY KEY AUTOINCREMENT, external TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS promotions (
+  appid INTEGER NOT NULL, country TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('now','upcoming')),
+  starts_at INTEGER, ends_at INTEGER, fetched_at INTEGER NOT NULL,
+  PRIMARY KEY (appid, country, kind));
 CREATE TABLE IF NOT EXISTS fx_rates (
   currency TEXT PRIMARY KEY, per_usd REAL NOT NULL, updated_at INTEGER NOT NULL);
 """
@@ -60,6 +65,9 @@ COUNTRIES = [
 ]
 
 
+EPIC_BASE_ID = 10_000_000_000   # Epic offers get ids above any Steam appid, so one id space serves both stores
+
+
 def now():
     return int(time.time())
 
@@ -69,6 +77,10 @@ class DB:
         self.path = str(path)
         with self.tx() as c:
             c.executescript(SCHEMA)
+            cols = {r["name"] for r in c.execute("PRAGMA table_info(games)")}
+            for col, ddl in (("store", "TEXT NOT NULL DEFAULT 'steam'"), ("external", "TEXT"), ("slug", "TEXT"), ("developer", "TEXT")):
+                if col not in cols:  # databases created before Epic support
+                    c.execute("ALTER TABLE games ADD COLUMN %s %s" % (col, ddl))
             c.executemany(
                 "INSERT OR IGNORE INTO countries(code,name,local_currency) VALUES (?,?,?)", COUNTRIES)
 

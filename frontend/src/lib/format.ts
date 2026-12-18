@@ -27,9 +27,18 @@ export function freshness(ts: number | null | undefined, now = Date.now() / 1000
   return s < 3 * 3600 ? "fresh" : s < 24 * 3600 ? "aging" : "stale";
 }
 
-export const steamUrl = (appid: number, cc: string) => `https://store.steampowered.com/app/${appid}/?cc=${cc.toLowerCase()}`;
-export const steamDbUrl = (appid: number) => `https://steamdb.info/app/${appid}/`;
-export const cover = (appid: number) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/header.jpg`;
+type Listing = { store: "steam" | "epic"; appid: number; slug?: string | null; name: string };
+export const storeUrl = (g: Listing, cc: string) => g.store === "epic"
+  ? (g.slug ? `https://store.epicgames.com/en-US/p/${g.slug}` : `https://store.epicgames.com/en-US/browse?q=${encodeURIComponent(g.name)}`)
+  : `https://store.steampowered.com/app/${g.appid}/?cc=${cc.toLowerCase()}`;
+export const storeName = (store: "steam" | "epic") => (store === "epic" ? "Epic Games Store" : "Steam Store");
+export const historyUrl = (g: Listing) => g.store === "epic"
+  ? `https://isthereanydeal.com/search/?q=${encodeURIComponent(g.name)}`
+  : `https://steamdb.info/app/${g.appid}/`;
+export const historyName = (store: "steam" | "epic") => (store === "epic" ? "IsThereAnyDeal" : "SteamDB");
+export const when = (ts: number | null | undefined) => ts ? new Date(ts * 1000).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+export const cover = (g: { appid: number; store?: string; image?: string | null }) =>
+  g.store === "epic" ? (g.image ?? "") : `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg`;
 
 export function ratingLabel(pct: number | null, count: number | null): string | null {
   if (pct == null || !count) return null;

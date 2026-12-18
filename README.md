@@ -1,8 +1,10 @@
 # STEAM RADAR
 
-Steam game discovery and price tracking: Discover (Top 50, Most Popular, Top Rated, Trending, Best Deals, Recently Discounted), a per-country Watchlist with target prices, automatic price checks, Telegram alerts, PWA, and an Android APK.
+Steam and Epic Games discovery and price tracking: Discover (Top 50, Most Popular, Top Rated, Trending, Best Deals, Recently Discounted), a per-country Watchlist with target prices, automatic price checks, Telegram alerts, PWA, and an Android APK.
 
-Data comes from Steam's own store endpoints (prices per country, reviews, search) and Steam Charts (players online). Nothing is hard-coded. If a source fails, the UI says so and prices older than a day are marked stale. SteamDB is linked for full price history; it is never scraped.
+Epic Games Store: weekly free games (current and coming next), most popular, best deals, new releases, search, and the same per-country price tracking and alerts as Steam. Epic does not publish ratings or player counts, so those are not shown for Epic games.
+
+Data comes from Steam's own store endpoints (prices per country, reviews, search) and Steam Charts (players online). Nothing is hard-coded. Epic has no public API: Steam Radar calls the same two unauthenticated endpoints the Epic website uses (free games feed and the storefront catalog query). They are unofficial and can change or block clients without notice; if that happens the Epic tab shows the error instead of stale data. If a source fails, the UI says so and prices older than a day are marked stale. SteamDB is linked for full price history; it is never scraped.
 
 Egypt note: Steam has no EGP store. Prices in Egypt are in USD. You can set a target in EGP; it is compared using a live exchange rate.
 

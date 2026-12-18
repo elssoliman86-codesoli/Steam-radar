@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { LuBookmarkPlus, LuCircleAlert, LuExternalLink, LuPencil, LuTrash2 } from "react-icons/lu";
-import { Cover } from "../components/GameCard";
+import { Cover, StoreBadge } from "../components/GameCard";
 import { Empty, btnGhost } from "../components/ui";
 import { api } from "../lib/api";
-import { ago, amount, money, steamUrl } from "../lib/format";
+import { ago, amount, money, storeName, storeUrl } from "../lib/format";
 import { useApp } from "../lib/store";
 import type { Watch, WatchState } from "../lib/types";
 
@@ -16,7 +16,7 @@ const CHIP: Record<WatchState, [string, string]> = {
 function Row({ w }: { w: Watch }) {
   const { openWatch, reloadWatches, toast } = useApp();
   const [confirm, setConfirm] = useState(false);
-  const game = { appid: w.appid, name: w.name, image: w.image };
+  const game = { appid: w.appid, name: w.name, image: w.image, store: w.store, slug: w.slug };
   const cur = w.price_currency;
   const tc = w.target_currency;
   const diff = w.difference;
@@ -29,7 +29,7 @@ function Row({ w }: { w: Watch }) {
     <li className="rounded-2xl border border-edge bg-panel p-3.5 sm:p-4">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <a href={`#/game/${w.appid}`} className="flex items-center gap-3.5 sm:w-[340px] shrink-0 min-w-0">
-          <Cover game={game} className="w-28 sm:w-32 rounded-lg aspect-[460/215] shrink-0" />
+          <div className="relative shrink-0"><Cover game={game} className="w-28 sm:w-32 rounded-lg aspect-[460/215]" /><StoreBadge store={w.store} className="absolute left-1.5 top-1.5" /></div>
           <div className="min-w-0">
             <p className="truncate font-medium hover:text-blue">{w.name}</p>
             <p className="text-xs text-muted">{w.country_name}</p>
@@ -50,7 +50,7 @@ function Row({ w }: { w: Watch }) {
           ) : (
             <div className="flex gap-1.5">
               <button onClick={() => openWatch(game, w)} aria-label={`Edit target for ${w.name}`} title="Edit target" className="grid size-9 place-items-center rounded-lg bg-raised text-muted hover:bg-edge hover:text-fg"><LuPencil size={15} /></button>
-              <a href={steamUrl(w.appid, w.country)} target="_blank" rel="noopener noreferrer" aria-label="Steam Store" title="Steam Store" className="grid size-9 place-items-center rounded-lg bg-raised text-muted hover:bg-edge hover:text-fg"><LuExternalLink size={15} /></a>
+              <a href={storeUrl(w, w.country)} target="_blank" rel="noopener noreferrer" aria-label={storeName(w.store)} title={storeName(w.store)} className="grid size-9 place-items-center rounded-lg bg-raised text-muted hover:bg-edge hover:text-fg"><LuExternalLink size={15} /></a>
               <button onClick={() => setConfirm(true)} aria-label={`Remove ${w.name}`} title="Remove" className="grid size-9 place-items-center rounded-lg bg-raised text-muted hover:bg-[#3a1c22] hover:text-bad"><LuTrash2 size={15} /></button>
             </div>
           )}

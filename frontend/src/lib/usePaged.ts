@@ -6,7 +6,7 @@ import type { Game, GamePage } from "./types";
 export type Params = Record<string, string | number | boolean | undefined>;
 
 export function usePaged(params: Params, enabled = true) {
-  const { country, version } = useApp();
+  const { country, store, version } = useApp();
   const [items, setItems] = useState<Game[]>([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -21,7 +21,7 @@ export function usePaged(params: Params, enabled = true) {
     const c = (ac.current = new AbortController());
     setLoading(true);
     try {
-      const d = await api<GamePage>(`/api/games?${qs({ ...JSON.parse(key), country, page: p })}`, { signal: c.signal });
+      const d = await api<GamePage>(`/api/games?${qs({ store, ...JSON.parse(key), country, page: p })}`, { signal: c.signal });
       page.current = p;
       setItems((prev) => (p === 0 ? d.items : [...prev, ...d.items.filter((g) => !prev.some((x) => x.appid === g.appid))]));
       setTotal(d.total); setHasMore(d.has_more); setError(null);
@@ -30,7 +30,7 @@ export function usePaged(params: Params, enabled = true) {
       else return;
     }
     setLoading(false);
-  }, [key, country]);
+  }, [key, country, store]);
 
   useEffect(() => { if (enabled) { setItems([]); load(0); } return () => ac.current?.abort(); }, [load, version, enabled]);
   return { items, total, hasMore, loading, error, reload: () => load(0), more: () => !loading && hasMore && load(page.current + 1) };

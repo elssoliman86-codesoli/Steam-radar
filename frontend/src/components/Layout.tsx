@@ -25,7 +25,7 @@ function Status() {
 }
 
 export default function Layout({ route, children }: { route: Route; children: ReactNode }) {
-  const { countries, country, setCountry, refresh, refreshing, watches, query, setQuery } = useApp();
+  const { countries, country, setCountry, refresh, refreshing, watches, query, setQuery, store } = useApp();
   const [draft, setDraft] = useState(query);
   useEffect(() => setDraft(query), [query]);
   useEffect(() => {
@@ -63,7 +63,7 @@ export default function Layout({ route, children }: { route: Route; children: Re
           {showSearch && (
             <div className="relative order-last w-full lg:order-none lg:w-auto lg:flex-1 lg:max-w-md">
               <LuSearch size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-dim" />
-              <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Search any Steam game" aria-label="Search games"
+              <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={store === "epic" ? "Search any Epic game" : "Search any Steam game"} aria-label="Search games"
                 className="w-full rounded-xl border border-edge bg-panel py-2.5 pl-10 pr-9 text-sm placeholder:text-dim focus:border-blue focus:outline-none" />
               {draft && <button onClick={() => { setDraft(""); setQuery(""); }} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-dim hover:text-fg"><LuX size={16} /></button>}
             </div>
