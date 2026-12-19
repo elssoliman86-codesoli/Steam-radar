@@ -26,7 +26,9 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - name: Build APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          # downloads from Maven occasionally fail on shared runners; retry before giving up
+          for i in 1 2 3; do ./gradlew --no-daemon --stacktrace assembleDebug && exit 0; echo "attempt $i failed"; sleep 20; done; exit 1
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk Steam-Radar.apk
       - uses: actions/upload-artifact@v4
         with: { name: Steam-Radar-apk, path: Steam-Radar.apk }
