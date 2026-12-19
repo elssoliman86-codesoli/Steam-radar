@@ -123,21 +123,21 @@ function StoreTabs() {
   );
 }
 
-function FreeGames() {
-  const s = usePaged({ section: "epic_free" });
+function FreeGames({ steam = false }: { steam?: boolean }) {
+  const s = usePaged({ section: steam ? "steam_free" : "epic_free" });
   return (
     <section aria-labelledby="free">
       <div className="mb-3 flex items-end justify-between">
         <div>
-          <h2 id="free" className="flex items-center gap-2.5 text-xl font-bold tracking-tight"><span className="text-neon"><LuGift size={20} /></span>Free Games</h2>
-          <p className="mt-1 text-sm text-muted">Epic's weekly free games. Claim them before they end.</p>
+          <h2 id="free" className="flex items-center gap-2.5 text-xl font-bold tracking-tight"><span className="text-neon"><LuGift size={20} /></span>{steam ? "Free to Keep" : "Free Games"}</h2>
+          <p className="mt-1 text-sm text-muted">{steam ? "Paid games that are 100% off right now. Add them to your library before the sale ends." : "Epic's weekly free games. Claim them before they end."}</p>
         </div>
-        <a href="#/section/epic_free" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-panel hover:text-fg">View All<LuChevronRight size={15} /></a>
+        <a href={`#/section/${steam ? "steam_free" : "epic_free"}`} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-panel hover:text-fg">View All<LuChevronRight size={15} /></a>
       </div>
       {s.error && !s.items.length ? <ErrorBox message={s.error} onRetry={s.reload} /> :
-        !s.loading && !s.items.length ? <Empty icon={<LuGift size={22} />} title="No free games listed right now">Epic usually swaps its free games every Thursday. This updates by itself.</Empty> : (
+        !s.loading && !s.items.length ? <Empty icon={<LuGift size={22} />} title={steam ? "No paid games are 100% off on Steam right now" : "No free games listed right now"}>{steam ? "This list updates by itself, and Steam Radar can add new ones to your account for you." : "Epic usually swaps its free games every Thursday. This updates by itself."}</Empty> : (
           <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {s.items.map((g) => <FreeCard key={g.appid} game={g} />)}
+            {s.items.map((g) => steam ? <GameCard key={g.appid} game={g} /> : <FreeCard key={g.appid} game={g} />)}
             {s.loading && Array.from({ length: 3 }, (_, i) => <CardSkeleton key={i} />)}
           </div>
         )}
@@ -157,6 +157,7 @@ export default function Discover({ query }: { query: string }) {
         </div>
       ) : (
         <div className="space-y-10">
+          <FreeGames steam />
           <Top50 />
           {["popular", "top_rated", "trending", "deals", "recent"].map((id) => <Rail key={id} id={id} />)}
         </div>

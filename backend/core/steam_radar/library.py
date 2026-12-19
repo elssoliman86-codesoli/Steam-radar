@@ -302,8 +302,7 @@ class Library:
             raise NotAllowed("Claiming on Epic works in the Steam Radar Android app")
         if g["external"] and g["external"].split(":", 1)[0] in self.owned_epic_namespaces():
             return {"status": "owned"}
-        promo = self.db.one("""SELECT fr.ends_at FROM promotions fr JOIN prices p ON p.appid=fr.appid AND p.country=fr.country
-          WHERE fr.appid=? AND fr.country=? AND fr.kind='now' AND fr.ends_at > ? AND p.final=0 AND p.initial>0""",
+        promo = self.db.one("""SELECT ends_at FROM promotions WHERE appid=? AND country=? AND kind='now' AND ends_at > ?""",
                             appid, country, now())
         if not promo:
             raise NotAllowed("This game isn't free right now")
@@ -408,9 +407,10 @@ class Library:
         Here we only record what is free now and tell the user once."""
         from .engine import store_url
         owned_ns = self.owned_epic_namespaces()
+        # Epic's own free window (a 100% promotion) decides this; its feed sometimes reports 0 as the normal price.
+        # The page the app walks through still has to offer "Get" and an order total of 0 before anything is pressed.
         rows = self.db.all("""SELECT g.appid, g.name, g.slug, g.external, fr.ends_at FROM promotions fr
-          JOIN games g ON g.appid=fr.appid JOIN prices p ON p.appid=fr.appid AND p.country=fr.country
-          WHERE fr.country=? AND fr.kind='now' AND fr.ends_at > ? AND g.store='epic' AND p.final=0 AND p.initial>0""",
+          JOIN games g ON g.appid=fr.appid WHERE fr.country=? AND fr.kind='now' AND fr.ends_at > ? AND g.store='epic'""",
                            country, now())
         new = 0
         for g in rows:

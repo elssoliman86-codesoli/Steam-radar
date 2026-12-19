@@ -147,7 +147,7 @@ class Api:
             source = {"popular": ["popular"], "top_rated": ["top_rated"], "trending": ["trending"],
                       "deals": ["deals"], "recent": ["deals"], "top50": ["popular", "top_rated", "trending", "deals"],
                       "epic_free": ["epic_free"], "epic_popular": ["epic_popular"], "epic_deals": ["epic_deals"],
-                      "epic_new": ["epic_new"]}
+                      "epic_new": ["epic_new"], "steam_free": ["steam_free"]}
             if section not in source:
                 raise ApiError(400, "Unknown section")
             sql = "SELECT appid, MIN(position) AS pos FROM list_items WHERE country=? AND list IN (%s)" % ",".join("?" * len(source[section]))
@@ -173,6 +173,8 @@ class Api:
             elif section == "deals":
                 games = [g for g in games if g["discount"]]
                 games.sort(key=lambda g: (g["discount"], savings(g)), reverse=True)
+            elif section == "steam_free":
+                games = [g for g in games if g["final"] == 0 and (g["initial"] or 0) > 0 and g["discount"] == 100]
             elif section == "epic_free":
                 games = [g for g in games if g["free_kind"]]
                 games.sort(key=lambda g: (g["free_kind"] != "now", g["free_end"] or 0))

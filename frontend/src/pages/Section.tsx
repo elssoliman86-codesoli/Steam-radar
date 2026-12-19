@@ -10,6 +10,7 @@ export const SECTIONS: Record<string, { title: string; blurb: string; sort?: str
   trending: { title: "Trending Games", blurb: "Popular new releases and games gaining attention now." },
   deals: { title: "Best Deals", blurb: "Biggest current discounts, by percent off and amount saved." },
   recent: { title: "Recently Discounted", blurb: "Games whose current discount started most recently." },
+  steam_free: { title: "Free to Keep", blurb: "Paid Steam games that are 100% off right now. Add them to your library before the sale ends." },
   epic_free: { title: "Free Games", blurb: "Epic's free games: claim the current ones before they end, and see what's coming next." },
   epic_popular: { title: "Most Popular", blurb: "Epic Games Store's own popularity ranking for your country." },
   epic_deals: { title: "Best Deals", blurb: "Biggest current discounts on Epic Games Store, by percent off and amount saved." },

@@ -83,12 +83,12 @@ class LibBase(Base):
             self.e.save_price(c, appid, "EG", {"currency": "USD", "final": final, "initial": initial, "discount": discount})
             c.execute("INSERT INTO list_items VALUES ('steam_free','EG',?,1,?)", (appid, int(time.time())))
 
-    def seed_epic_free(self, ns="nsFree", oid="o1", ends=None):
+    def seed_epic_free(self, ns="nsFree", oid="o1", ends=None, initial=2999):
         ends = ends or int(time.time()) + 3600
         with self.e.db.tx() as c:
             appid = self.e.save_epic_row(c, {"external": "%s:%s" % (ns, oid), "name": "Epic Free Game", "image": "http://i",
                                              "release_date": None, "release_ts": None, "slug": "epic-free", "developer": None,
-                                             "description": None, "price": {"currency": "USD", "final": 0, "initial": 2999, "discount": 100}}, "EG")
+                                             "description": None, "price": {"currency": "USD", "final": 0, "initial": initial, "discount": 100}}, "EG")
             c.execute("INSERT INTO promotions VALUES (?, 'EG', 'now', ?, ?, ?)", (appid, ends - 100, ends, int(time.time())))
         return appid
 
@@ -378,6 +378,20 @@ class AddToLibrary(LibBase):
         _, g = self.api.dispatch("GET", "/api/games/%d" % appid, {"country": "EG"}, {})
         self.assertTrue(g["game"]["owned"])
         self.assertEqual(self.api.dispatch("POST", "/api/games/%d/claim" % appid, {}, {"country": "EG"})[1]["status"], "owned")
+
+    def test_epic_free_window_counts_even_if_the_feed_shows_no_normal_price(self):
+        self.connect("epic"); self.e.device = True
+        appid = self.seed_epic_free(initial=0)       # seen in the wild: the feed reports 0 for the normal price
+        out = self.api.dispatch("POST", "/api/games/%d/claim" % appid, {}, {"country": "EG"})[1]
+        self.assertEqual(out["status"], "needs_app")
+        self.e.library.process_free_games()
+        self.assertEqual(len(self.e.library.pending_epic_claims()), 1)
+
+    def test_steam_free_section_lists_only_real_giveaways(self):
+        self.seed_steam_free()
+        self.seed_steam_free(PAID_APP, final=999, initial=1999, discount=50)
+        _, out = self.api.dispatch("GET", "/api/games", {"section": "steam_free", "country": "EG"}, {})
+        self.assertEqual([g["appid"] for g in out["items"]], [FREE_APP])
 
     def test_epic_button_refuses_a_game_that_is_not_free(self):
         self.connect("epic"); self.e.device = True
