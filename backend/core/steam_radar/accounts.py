@@ -102,6 +102,10 @@ class EpicAccount:
                        "account_id": d.get("account_id"), "display": d.get("displayName")}
         return self.tokens
 
+    def authorize(self, code):
+        """Sign in with the authorization code Epic's own login page returns (the flow open-source launchers use)."""
+        return self._token_request({"grant_type": "authorization_code", "code": code})
+
     def exchange(self, code):
         """Sign in with a one-time exchange code the app's own login page produced."""
         return self._token_request({"grant_type": "exchange_code", "exchange_code": code})

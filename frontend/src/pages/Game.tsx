@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { LuArrowLeft, LuBookmarkCheck, LuBookmarkPlus, LuExternalLink, LuThumbsUp, LuUsers } from "react-icons/lu";
 import Chart from "../components/Chart";
 import { Cover, FreeNote, Price, PriceMeta, StoreBadge } from "../components/GameCard";
+import { AddToLibrary, AutoAdd, freeNow } from "../components/LibraryButtons";
 import { ErrorBox, Skeleton, btnGhost, btnPrimary } from "../components/ui";
 import { api, qs } from "../lib/api";
 import { compact, dateTime, historyName, historyUrl, money, storeName, storeUrl } from "../lib/format";
@@ -13,6 +14,8 @@ export default function GamePage({ id }: { id: string }) {
   const [d, setD] = useState<GameDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [n, setN] = useState(0);
+  const [added, setAdded] = useState(false);
+  useEffect(() => setAdded(false), [id]);
   useEffect(() => {
     const ac = new AbortController();
     setD(null); setError(null);
@@ -68,11 +71,13 @@ export default function GamePage({ id }: { id: string }) {
             <Price game={game} big />
             <PriceMeta game={game} />
             <div className="space-y-2">
+              {freeNow(game) && <AddToLibrary game={game} className="w-full !py-2.5" onAdded={() => setAdded(true)} />}
               <button className={`${btnPrimary} w-full`} onClick={() => openWatch(game, watch)}>
                 {watched ? <LuBookmarkCheck size={16} /> : <LuBookmarkPlus size={16} />}{watched ? "Edit price alert" : "Add to Watchlist"}
               </button>
               <a className={`${btnGhost} w-full`} href={storeUrl(game, country)} target="_blank" rel="noopener noreferrer"><LuExternalLink size={15} />{storeName(game.store)}</a>
             </div>
+            <AutoAdd game={{ ...game, owned: game.owned || added }} />
             {watch && <p className="text-xs text-muted">{watch.mode === "any_drop" ? "Watching for any price drop." : `Alert at ${watch.target} ${watch.target_currency} or lower.`}</p>}
           </div>
         </aside>

@@ -100,7 +100,10 @@ class ClaimActivity : AppCompatActivity() {
                     .callAttr("pending_epic_claims", File(filesDir, "data").absolutePath).toString())
             } catch (e: Exception) { JSONArray() }
             runOnUiThread {
-                for (i in 0 until list.length()) list.getJSONObject(i).let { jobs += Job(it.getInt("id"), it.getString("title"), it.optString("url")) }
+                val only = intent.getIntExtra("only", -1)
+                for (i in 0 until list.length()) list.getJSONObject(i).let {
+                    if (only == -1 || it.getInt("id") == only) jobs += Job(it.getInt("id"), it.getString("title"), it.optString("url"))
+                }
                 next()
             }
         }

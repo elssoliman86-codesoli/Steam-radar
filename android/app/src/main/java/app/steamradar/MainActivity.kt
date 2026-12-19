@@ -106,6 +106,11 @@ class MainActivity : AppCompatActivity() {
         fun claimEpic() = runOnUiThread { startActivity(Intent(this@MainActivity, ClaimActivity::class.java)) }
 
         @JavascriptInterface
+        fun claimEpicOne(claimId: Int) = runOnUiThread {
+            startActivity(Intent(this@MainActivity, ClaimActivity::class.java).putExtra("only", claimId))
+        }
+
+        @JavascriptInterface
         fun signOut(store: String) = runOnUiThread { Accounts.clearSession(store) }
 
         @JavascriptInterface

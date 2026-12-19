@@ -60,6 +60,7 @@ class LibBase(Base):
         live = self.e.steam.prices
         self.e.steam.prices = lambda ids, country: {a: {"currency": "USD", "final": self.w.live_final, "initial": 1999, "discount": 100}
                                                     for a in ids}
+        self.e.steam.reviews = lambda appid: None
         self.e.epic = FakeEpic()
         lib = self.e.library
         lib.steam_factory = lambda cookies: FakeSteamAcct(self.w)
@@ -165,6 +166,16 @@ class Accounts(LibBase):
         self.w.signed["steam"] = True
         self.e.library.refresh_session("steam", "sessionid=fresh")
         self.assertEqual(self.api.dispatch("GET", "/api/accounts", {}, {})[1]["accounts"][0]["status"], "ok")
+
+    def test_epic_signs_in_with_a_code_and_no_cookies(self):
+        seen = []
+        class A(FakeEpicAcct):
+            def authorize(s, code): seen.append(code)
+        self.e.library.epic_factory = lambda cookies, tokens: A(self.w)
+        self.e.library.connect("epic", "", "CODE")
+        self.assertEqual(seen, ["CODE"])
+        with self.assertRaises(SignedOut):
+            self.e.library.connect("steam", "", None)
 
     def test_unknown_store_and_sync_without_account(self):
         self.assertEqual(self.api.dispatch("POST", "/api/accounts/epic/sync", {}, {})[0], 400)
@@ -314,6 +325,103 @@ class EpicClaims(LibBase):
             self.e.library.claim_result(self.e.library.pending_epic_claims()[0]["id"], "hacked")
 
 
+class AddToLibrary(LibBase):
+    def game(self, appid=FREE_APP):
+        with self.e.db.tx() as c:
+            self.e.upsert_game(c, {"appid": appid, "name": "Some Game"})
+            self.e.save_price(c, appid, "EG", {"currency": "USD", "final": 1999, "initial": 1999, "discount": 0})
+        return appid
+
+    def test_button_adds_a_free_steam_game_at_once(self):
+        self.connect("steam"); self.game()
+        code, out = self.api.dispatch("POST", "/api/games/%d/claim" % FREE_APP, {}, {"country": "EG"})
+        self.assertEqual((code, out["status"]), (200, "claimed"))
+        self.assertEqual(self.w.claim_calls, [7001])
+        _, g = self.api.dispatch("GET", "/api/games/%d" % FREE_APP, {"country": "EG"}, {})
+        self.assertTrue(g["game"]["owned"])
+        self.assertEqual(self.texts(), [])                      # the person just pressed the button; no notification needed
+
+    def test_button_refuses_when_not_free_not_signed_in_or_expired(self):
+        self.game()
+        self.assertEqual(self.api.dispatch("POST", "/api/games/%d/claim" % FREE_APP, {}, {})[0], 400)   # not signed in
+        self.connect("steam")
+        self.w.live_final = 1999
+        code, out = self.api.dispatch("POST", "/api/games/%d/claim" % FREE_APP, {}, {})
+        self.assertEqual(code, 400)
+        self.assertIn("isn't free", out["error"])
+        self.assertEqual(self.w.claim_calls, [])
+        self.w.live_final = 0
+        self.w.signed["steam"] = False
+        code, out = self.api.dispatch("POST", "/api/games/%d/claim" % FREE_APP, {}, {})
+        self.assertEqual(code, 400)
+        self.assertIn("expired", out["error"])
+
+    def test_button_reports_a_steam_failure(self):
+        self.connect("steam"); self.game()
+        self.w.claim_ok = False
+        code, out = self.api.dispatch("POST", "/api/games/%d/claim" % FREE_APP, {}, {})
+        self.assertEqual(code, 502)
+        self.assertIn("refused", out["error"])
+
+    def test_epic_button_hands_the_claim_to_the_app(self):
+        self.connect("epic")
+        appid = self.seed_epic_free()
+        code, out = self.api.dispatch("POST", "/api/games/%d/claim" % appid, {}, {"country": "EG"})
+        self.assertEqual(code, 400)                             # a plain browser cannot run Epic's checkout
+        self.e.device = True
+        code, out = self.api.dispatch("POST", "/api/games/%d/claim" % appid, {}, {"country": "EG"})
+        self.assertEqual((code, out["status"]), (200, "needs_app"))
+        self.assertEqual([p["id"] for p in self.e.library.pending_epic_claims()], [out["claim_id"]])
+        again = self.api.dispatch("POST", "/api/games/%d/claim" % appid, {}, {"country": "EG"})[1]
+        self.assertEqual(again["claim_id"], out["claim_id"])    # pressing twice does not duplicate
+        self.e.library.claim_result(out["claim_id"], "claimed", "")
+        _, g = self.api.dispatch("GET", "/api/games/%d" % appid, {"country": "EG"}, {})
+        self.assertTrue(g["game"]["owned"])
+        self.assertEqual(self.api.dispatch("POST", "/api/games/%d/claim" % appid, {}, {"country": "EG"})[1]["status"], "owned")
+
+    def test_epic_button_refuses_a_game_that_is_not_free(self):
+        self.connect("epic"); self.e.device = True
+        with self.e.db.tx() as c:
+            appid = self.e.save_epic_row(c, {"external": "nsP:o2", "name": "Paid", "image": None, "release_date": None, "release_ts": None,
+                                             "slug": "paid", "developer": None, "description": None,
+                                             "price": {"currency": "USD", "final": 2999, "initial": 2999, "discount": 0}}, "EG")
+        self.assertEqual(self.api.dispatch("POST", "/api/games/%d/claim" % appid, {}, {"country": "EG"})[0], 400)
+
+    def test_auto_add_needs_an_account_and_claims_when_the_game_turns_free(self):
+        self.game()
+        self.assertEqual(self.api.dispatch("PUT", "/api/games/%d/auto-add" % FREE_APP, {}, {"enabled": True})[0], 400)
+        self.connect("steam")
+        self.api.dispatch("PUT", "/api/accounts/steam", {}, {"auto_claim": False})       # the global switch is off
+        self.assertTrue(self.api.dispatch("PUT", "/api/games/%d/auto-add" % FREE_APP, {}, {"enabled": True})[1]["auto_add"])
+        self.assertTrue(self.api.dispatch("GET", "/api/games/%d" % FREE_APP, {"country": "EG"}, {})[1]["game"]["auto_add"])
+        self.w.live_final = 1999                                                           # still paid
+        self.e.library.process_free_games()
+        self.assertEqual(self.w.claim_calls, [])
+        self.w.live_final = 0                                                              # it turns free
+        self.sent.clear()
+        self.e.library.process_free_games()
+        self.assertEqual(self.w.claim_calls, [7001])
+        self.assertTrue(any("Claimed for free on Steam" in t for t in self.texts()))
+        self.e.library.process_free_games()
+        self.assertEqual(self.w.claim_calls, [7001])                                       # once
+
+    def test_auto_add_can_be_turned_off(self):
+        self.connect("steam"); self.game()
+        self.api.dispatch("PUT", "/api/games/%d/auto-add" % FREE_APP, {}, {"enabled": True})
+        self.api.dispatch("PUT", "/api/games/%d/auto-add" % FREE_APP, {}, {"enabled": False})
+        self.w.live_final = 0
+        self.e.library.process_free_games()
+        self.assertEqual(self.w.claim_calls, [])
+
+    def test_auto_add_for_epic_queues_the_claim_even_when_global_auto_is_off(self):
+        self.connect("epic")
+        appid = self.seed_epic_free()
+        self.api.dispatch("PUT", "/api/accounts/epic", {}, {"auto_claim": False})
+        self.api.dispatch("PUT", "/api/games/%d/auto-add" % appid, {}, {"enabled": True})
+        self.e.library.process_free_games()
+        self.assertEqual(len(self.e.library.pending_epic_claims()), 1)
+
+
 class Clients(unittest.TestCase):
     """Real account classes against a scripted HTTP layer."""
     class Http:
@@ -373,6 +481,13 @@ class Clients(unittest.TestCase):
         lib_call = [c for c in h.calls if "library/api" in c[1]][0]
         self.assertEqual(lib_call[2]["Authorization"], "bearer AT")
         self.assertIn("cursor=NEXT", [c for c in h.calls if "library/api" in c[1]][1][1])
+
+    def test_epic_authorization_code_login(self):
+        h = self.Http({"oauth/token": Resp(200, {}, '{"access_token":"AT","refresh_token":"RT","expires_in":7200,"refresh_expires":99999,"account_id":"a","displayName":"Me"}', "x")})
+        a = EpicAccount(h, "")
+        a.authorize("AUTHCODE")
+        self.assertEqual(h.calls[0][3], {"grant_type": "authorization_code", "code": "AUTHCODE", "token_type": "eg1"})
+        self.assertEqual(a.verify(), {"display": "Epic Me"})
 
     def test_epic_exchange_code_login(self):
         h = self.Http({"oauth/token": Resp(200, {}, '{"access_token":"AT","expires_in":7200,"account_id":"a","displayName":"Me"}', "x")})

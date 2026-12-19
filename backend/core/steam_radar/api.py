@@ -5,6 +5,7 @@ import threading
 
 from .db import EPIC_BASE_ID, now
 from .engine import convert, wilson
+from .library import NotAllowed
 from .steam import SourceError
 
 PAGE = 24
@@ -27,6 +28,8 @@ class Api:
             ("GET", r"/api/countries", self.countries),
             ("GET", r"/api/games", self.games),
             ("GET", r"/api/games/(\d+)", self.game),
+            ("POST", r"/api/games/(\d+)/claim", self.game_claim),
+            ("PUT", r"/api/games/(\d+)/auto-add", self.game_auto_add),
             ("GET", r"/api/status", self.status),
             ("POST", r"/api/refresh", self.refresh),
             ("GET", r"/api/watchlist", self.watchlist),
@@ -95,7 +98,10 @@ class Api:
       g.store,g.slug,g.developer,
       p.currency,p.final,p.initial,p.discount,p.discount_since,p.updated_at AS price_at,
       (SELECT MIN(h.final) FROM price_history h WHERE h.appid=g.appid AND h.country=:country AND h.currency=p.currency) AS lowest,
-      fr.kind AS free_kind, fr.starts_at AS free_start, fr.ends_at AS free_end
+      fr.kind AS free_kind, fr.starts_at AS free_start, fr.ends_at AS free_end,
+      EXISTS(SELECT 1 FROM library l WHERE l.store=g.store AND l.source!='skip' AND (l.appid=g.appid OR
+        (g.store='epic' AND g.external IS NOT NULL AND substr(l.item_id,1,instr(l.item_id,':'))=substr(g.external,1,instr(g.external,':'))))) AS owned,
+      EXISTS(SELECT 1 FROM auto_add a WHERE a.appid=g.appid) AS auto_add
       FROM games g LEFT JOIN prices p ON p.appid=g.appid AND p.country=:country
       LEFT JOIN promotions fr ON fr.appid=g.appid AND fr.country=:country AND fr.ends_at > :now
         AND fr.kind=(SELECT MIN(kind) FROM promotions x WHERE x.appid=g.appid AND x.country=:country AND x.ends_at > :now)"""
@@ -105,7 +111,10 @@ class Api:
             return []
         with self.db.tx() as c:
             sql = self.SELECT + " WHERE g.appid IN (%s)" % ",".join(str(int(i)) for i in ids)
-            return [dict(r) for r in c.execute(sql, {"country": country, "now": now()})]
+            rows = [dict(r) for r in c.execute(sql, {"country": country, "now": now()})]
+        for r in rows:
+            r["owned"], r["auto_add"] = bool(r["owned"]), bool(r["auto_add"])
+        return rows
 
     def games(self, q, b):
         country = self._country(q.get("country"), remember=bool(q.get("country")))["code"]
@@ -447,3 +456,19 @@ class Api:
             out.update(claims=lib.recent_claims(), pending=lib.pending_epic_claims(),
                        accounts=[lib.public(s) for s in ("steam", "epic")], device=self.e.device)
         return out
+
+    def game_claim(self, q, b, appid):
+        """The Add to Library button: put a game that is free right now into the signed-in account."""
+        country = self._country(b.get("country") or q.get("country"))["code"]
+        try:
+            out = self.e.library.claim_now(appid, country)
+        except NotAllowed as ex:
+            raise ApiError(400, str(ex)) from None
+        return dict(out, device=self.e.device)
+
+    def game_auto_add(self, q, b, appid):
+        try:
+            self.e.library.set_auto_add(appid, bool(b.get("enabled")))
+        except NotAllowed as ex:
+            raise ApiError(400, str(ex)) from None
+        return {"auto_add": self.e.library.auto_add(appid)}

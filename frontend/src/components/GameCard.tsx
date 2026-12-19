@@ -3,6 +3,7 @@ import { LuBookmarkCheck, LuBookmarkPlus, LuExternalLink, LuThumbsUp, LuUsers } 
 import { ago, compact, cover, freshness, money, storeName, storeUrl, when } from "../lib/format";
 import { useApp } from "../lib/store";
 import type { Game } from "../lib/types";
+import { AddToLibrary, freeNow } from "./LibraryButtons";
 
 export function StoreBadge({ store, className = "", always = false }: { store: "steam" | "epic"; className?: string; always?: boolean }) {
   if (store === "epic") return <span className={`rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 ${className}`}>EPIC</span>;
@@ -85,6 +86,7 @@ export default function GameCard({ game, className = "" }: { game: Game; classNa
           <Price game={game} />
           <PriceMeta game={game} />
         </div>
+        {freeNow(game) && <AddToLibrary game={game} className="w-full" />}
         <div className="flex gap-2 pt-0.5">
           <button onClick={() => openWatch(game)} className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${watched ? "bg-blue-soft text-[#9cc0ff] hover:bg-[#213a6b]" : "bg-blue text-white hover:bg-[#4a8dff]"}`}>
             {watched ? <LuBookmarkCheck size={15} /> : <LuBookmarkPlus size={15} />}{watched ? "Watching" : "Add to Watchlist"}
@@ -114,10 +116,13 @@ export function FreeCard({ game }: { game: Game }) {
         <p className="text-xs text-muted">{now ? `Claim until ${when(game.free_end)}` : `Free from ${when(game.free_start)} until ${when(game.free_end)}`}</p>
         <div className="mt-auto flex items-center justify-between gap-2 pt-1">
           <span className="text-sm text-dim">{game.initial ? <>Normally <span className="line-through">{money(game.initial, game.currency)}</span></> : ""}</span>
-          <a href={storeUrl(game, country)} target="_blank" rel="noopener noreferrer"
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${now ? "bg-neon text-ink hover:brightness-110" : "bg-raised hover:bg-edge"}`}>
-            <LuExternalLink size={14} />{now ? "Claim on Epic" : "View on Epic"}
-          </a>
+          <div className="flex shrink-0 items-center gap-2">
+            {now && <AddToLibrary game={game} />}
+            <a href={storeUrl(game, country)} target="_blank" rel="noopener noreferrer" aria-label={now ? "Open on Epic" : "View on Epic"} title={now ? "Open on Epic" : "View on Epic"}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-raised px-3 py-2 text-sm font-medium hover:bg-edge">
+              <LuExternalLink size={14} />{now ? "" : "View on Epic"}
+            </a>
+          </div>
         </div>
       </div>
     </article>

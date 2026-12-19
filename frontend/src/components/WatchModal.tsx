@@ -5,6 +5,7 @@ import { amount, money } from "../lib/format";
 import { useApp } from "../lib/store";
 import type { Game } from "../lib/types";
 import { Cover, Price } from "./GameCard";
+import { AutoAdd } from "./LibraryButtons";
 import { btnGhost, btnPrimary, field, Modal } from "./ui";
 
 export default function WatchModal() {
@@ -106,6 +107,7 @@ function Inner({ game, edit, closeWatch, countries, current, reloadWatches, toas
               {already && <p className="text-xs text-warn">The price is already at or below this target, so you'll be alerted right away.</p>}
             </div>
           )}
+          {!edit && live && <AutoAdd game={live} />}
           {error && <p role="alert" className="rounded-lg bg-[#2a1519] px-3 py-2 text-sm text-[#ffd5d5]">{error}</p>}
           <div className="flex gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={closeWatch}>Cancel</button>

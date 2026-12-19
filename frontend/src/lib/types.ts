@@ -8,6 +8,7 @@ export interface Game {
   release_date: string | null; release_ts: number | null; players: number | null;
   currency: string | null; final: number | null; initial: number | null; discount: number | null;
   discount_since: number | null; price_at: number | null; lowest: number | null;
+  owned?: boolean; auto_add?: boolean;
 }
 export interface GamePage { items: Game[]; total: number; page: number; has_more: boolean }
 export interface Status {

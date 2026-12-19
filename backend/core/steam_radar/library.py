@@ -25,6 +25,10 @@ SKIPPED_STEAM_TYPES = {1, 4, 11, 12}   # demo, DLC, music, beta: not games you w
 STEAM_IMG = "https://cdn.cloudflare.steamstatic.com/steam/apps/%d/header.jpg"
 
 
+class NotAllowed(SourceError):
+    """The request can't be done in the current state (not signed in, not free). Shown to the user as is."""
+
+
 class Library:
     def __init__(self, engine, steam_factory=None, epic_factory=None):
         self.e, self.db = engine, engine.db
@@ -64,11 +68,11 @@ class Library:
         if store not in STORES:
             raise SourceError("Unknown store")
         cookies = (cookies or "").strip()
-        if not cookies:
+        if not cookies and not (store == "epic" and code):
             raise SignedOut("No sign-in found")
         client = self._client({"store": store, "cookies": cookies, "tokens": None})
         if store == "epic" and code:
-            client.exchange(code)
+            client.authorize(code)
         info = client.verify()          # raises SignedOut / SourceError when the session is not valid
         t = now()
         with self.db.tx() as c:
@@ -228,55 +232,142 @@ class Library:
             out["steam"] = self._claim_steam(steam, country)
         if epic and epic["status"] == "ok" and self.auto_claim("epic"):
             out["epic"] = self._queue_epic(country)
+        flagged = self._process_auto_add(country, steam, epic)
+        out["steam"] += flagged["steam"]
+        out["epic"] += flagged["epic"]
         return out
 
-    def _claim_steam(self, row, country):
+    # ---------- games the user asked to be added the moment they turn free
+    def auto_add(self, appid):
+        return bool(self.db.one("SELECT 1 FROM auto_add WHERE appid=?", appid))
+
+    def set_auto_add(self, appid, enabled):
+        g = self.db.one("SELECT store FROM games WHERE appid=?", appid)
+        if not g:
+            raise NotAllowed("Unknown game")
+        if enabled:
+            row = self._row(g["store"])
+            if not row:
+                raise NotAllowed("Sign in to %s in Settings first" % ("Steam" if g["store"] == "steam" else "Epic Games"))
+            self.db.run("INSERT OR IGNORE INTO auto_add(appid, created_at) VALUES (?,?)", appid, now())
+        else:
+            self.db.run("DELETE FROM auto_add WHERE appid=?", appid)
+        return enabled
+
+    def _process_auto_add(self, country, steam, epic):
+        out = {"steam": 0, "epic": 0}
+        flagged = self.db.all("""SELECT g.appid, g.name, g.store FROM auto_add a JOIN games g ON g.appid=a.appid""")
+        steam_games = [g for g in flagged if g["store"] == "steam"]
+        if steam and steam["status"] == "ok" and steam_games:
+            try:
+                live = self.e.steam.prices([g["appid"] for g in steam_games], country)
+            except SourceError as ex:
+                log.warning("auto-add prices: %s", ex)
+                live = {}
+            free = [g for g in steam_games if live.get(g["appid"]) and live[g["appid"]]["final"] == 0 and live[g["appid"]]["initial"]]
+            out["steam"] = self._claim_steam_games(steam, country, free)
+        epic_ids = {g["appid"] for g in flagged if g["store"] == "epic"}
+        if epic and epic["status"] == "ok" and epic_ids:
+            out["epic"] = self._queue_epic(country, only=epic_ids)
+        return out
+
+    # ---------- the "Add to Library" button
+    def claim_now(self, appid, country=None):
+        """Add one free game to the signed-in account right now. Steam is done here; Epic needs the app's own page,
+        so it returns a claim for the app to run."""
+        g = self.db.one("SELECT * FROM games WHERE appid=?", appid)
+        if not g:
+            raise NotAllowed("Unknown game")
+        store, country = g["store"], country or self.e.home_country()
+        label = "Steam" if store == "steam" else "Epic Games"
+        row = self._row(store)
+        if not row:
+            raise NotAllowed("Sign in to %s in Settings first" % label)
+        if row["status"] != "ok":
+            raise NotAllowed("Your %s sign-in expired. Sign in again in Settings." % label)
+        if store == "steam":
+            client = self._client(row)
+            try:
+                prev = self._claim_row("steam", appid, 0) or None
+                status, message = self._steam_attempt(client, appid, g["name"], country, set(client.owned()), prev, notify=False)
+            except SignedOut as ex:
+                self._expired("steam", ex)
+                raise NotAllowed("Your Steam sign-in expired. Sign in again in Settings.") from None
+            if status == "notfree":
+                raise NotAllowed("This game isn't free right now")
+            if status == "failed":
+                raise SourceError(message or "Steam did not add the game")
+            return {"status": status}
+        if not self.e.device:
+            raise NotAllowed("Claiming on Epic works in the Steam Radar Android app")
+        if g["external"] and g["external"].split(":", 1)[0] in self.owned_epic_namespaces():
+            return {"status": "owned"}
+        promo = self.db.one("""SELECT fr.ends_at FROM promotions fr JOIN prices p ON p.appid=fr.appid AND p.country=fr.country
+          WHERE fr.appid=? AND fr.country=? AND fr.kind='now' AND fr.ends_at > ? AND p.final=0 AND p.initial>0""",
+                            appid, country, now())
+        if not promo:
+            raise NotAllowed("This game isn't free right now")
         from .engine import store_url
+        prev = self._claim_row("epic", appid, promo["ends_at"])
+        if prev and prev["status"] in ("claimed", "owned"):
+            return {"status": prev["status"]}
+        url = store_url("epic", appid, g["slug"], g["name"], country)
+        cid = self._upsert_claim("epic", appid, g["name"], promo["ends_at"], "needs_user", None, url, prev)
+        return {"status": "needs_app", "claim_id": cid}
+
+    def _claim_steam(self, row, country):
         candidates = self.db.all("""SELECT g.appid, g.name FROM list_items li JOIN games g ON g.appid=li.appid
           JOIN prices p ON p.appid=li.appid AND p.country=li.country
           WHERE li.list='steam_free' AND li.country=? AND p.final=0 AND p.initial>0 AND p.discount=100
           ORDER BY li.position LIMIT 40""", country)
+        return self._claim_steam_games(row, country, candidates)
+
+    def _due(self, store, appid, window_end):
+        prev = self._claim_row(store, appid, window_end)
+        if prev and (prev["status"] in ("claimed", "owned") or prev["attempts"] >= MAX_ATTEMPTS
+                     or now() - prev["updated_at"] < RETRY_EVERY):
+            return None
+        return prev or False
+
+    def _claim_steam_games(self, row, country, games):
         todo = []
-        for g in candidates:
-            prev = self._claim_row("steam", g["appid"], 0)
-            if prev and (prev["status"] in ("claimed", "owned") or prev["attempts"] >= MAX_ATTEMPTS
-                         or now() - prev["updated_at"] < RETRY_EVERY):
-                continue
-            todo.append((g, prev))
+        for g in games:
+            prev = self._due("steam", g["appid"], 0)
+            if prev is not None:
+                todo.append((g, prev or None))
         if not todo:
             return 0
         client = self._client(row)
         try:
             owned = set(client.owned())
-            done = 0
-            for g, prev in todo[:MAX_CLAIMS_PER_TICK]:
-                appid, name = g["appid"], g["name"]
-                url = store_url("steam", appid, None, name, country)
-                if appid in owned:
-                    self._upsert_claim("steam", appid, name, 0, "owned", "Already in your library", url, prev)
-                    continue
-                live = self.e.steam.prices([appid], country).get(appid)   # the price right now, not the cached one
-                if not live or live["final"] != 0 or not live["initial"]:
-                    continue    # not free any more: nothing to do, and certainly nothing to buy
-                cid = self._upsert_claim("steam", appid, name, 0, "pending", None, url, prev)
-                ok, message = False, ""
-                pkg = self.e.steam.free_package(appid, country)
-                if pkg is None:
-                    message = "Steam shows no free package for this game"
-                else:
-                    ok, message = client.claim(pkg)
-                    if ok:
-                        ok = appid in set(client.owned())
-                        message = "" if ok else (message or "Steam did not add the game to the account")
-                if ok:
-                    self._finish(cid, "steam", appid, name, "claimed", "", url, country)
-                    done += 1
-                else:
-                    self._finish(cid, "steam", appid, name, "failed", message, url, country)
-            return done
+            return sum(1 for g, prev in todo[:MAX_CLAIMS_PER_TICK]
+                       if self._steam_attempt(client, g["appid"], g["name"], country, owned, prev)[0] == "claimed")
         except SignedOut as ex:
             self._expired("steam", ex)
             return 0
+
+    def _steam_attempt(self, client, appid, name, country, owned, prev, notify=True):
+        """One claim, with every guard. Returns (status, message): claimed / owned / notfree / failed."""
+        from .engine import store_url
+        url = store_url("steam", appid, None, name, country)
+        if appid in owned:
+            self._upsert_claim("steam", appid, name, 0, "owned", "Already in your library", url, prev)
+            return "owned", ""
+        live = self.e.steam.prices([appid], country).get(appid)   # the price right now, not the cached one
+        if not live or live["final"] != 0 or not live["initial"]:
+            return "notfree", ""    # not free (any more): nothing to do, and certainly nothing to buy
+        cid = self._upsert_claim("steam", appid, name, 0, "pending", None, url, prev)
+        ok, message = False, ""
+        pkg = self.e.steam.free_package(appid, country)
+        if pkg is None:
+            message = "Steam shows no free package for this game"
+        else:
+            ok, message = client.claim(pkg)
+            if ok:
+                ok = appid in set(client.owned())
+                message = "" if ok else (message or "Steam did not add the game to the account")
+        self._finish(cid, "steam", appid, name, "claimed" if ok else "failed", message, url, country, notify)
+        return ("claimed", "") if ok else ("failed", message)
 
     def _upsert_claim(self, store, appid, title, window_end, status, message, url, prev):
         t = now()
@@ -288,7 +379,7 @@ class Library:
           VALUES (?,?,?,?,?,?,?,?,?,?)""", store, appid, title, window_end, status, message, url,
                            1 if status == "pending" else 0, t, t)
 
-    def _finish(self, cid, store, appid, title, status, message, url, country):
+    def _finish(self, cid, store, appid, title, status, message, url, country, notify=True):
         self._set_claim(cid, status, message)
         if status == "claimed":
             t = now()
@@ -297,9 +388,10 @@ class Library:
                   VALUES (?,?,?,?,?, 'claimed', ?) ON CONFLICT(store,item_id) DO UPDATE SET source='claimed'""",
                           (store, str(appid) if store == "steam" else self._epic_item(appid), title,
                            STEAM_IMG % appid if store == "steam" else self._image(appid), appid, t))
-            self.e.queue_notification("STEAM RADAR", "Claimed for free on %s:\n%s\n\nIt is now in your Library." %
-                                      ("Steam" if store == "steam" else "Epic Games", title), url, appid, country)
-        elif status == "failed" and self.db.one("SELECT attempts FROM claims WHERE id=?", cid)["attempts"] <= 1:
+            if notify:
+                self.e.queue_notification("STEAM RADAR", "Claimed for free on %s:\n%s\n\nIt is now in your Library." %
+                                          ("Steam" if store == "steam" else "Epic Games", title), url, appid, country)
+        elif notify and status == "failed" and self.db.one("SELECT attempts FROM claims WHERE id=?", cid)["attempts"] <= 1:
             self.e.queue_notification("STEAM RADAR", "%s is free on %s but could not be claimed automatically.\n%s\n\nTap to open the store." %
                                       (title, "Steam" if store == "steam" else "Epic Games", message or ""), url, appid, country)
 
@@ -311,7 +403,7 @@ class Library:
         g = self.db.one("SELECT image FROM games WHERE appid=?", appid)
         return g["image"] if g else None
 
-    def _queue_epic(self, country):
+    def _queue_epic(self, country, only=None):
         """Epic's checkout needs a real browser session, so the app claims through its own visible page.
         Here we only record what is free now and tell the user once."""
         from .engine import store_url
@@ -322,6 +414,8 @@ class Library:
                            country, now())
         new = 0
         for g in rows:
+            if only is not None and g["appid"] not in only:
+                continue
             if g["external"] and g["external"].split(":", 1)[0] in owned_ns:
                 continue
             if self._claim_row("epic", g["appid"], g["ends_at"]):
