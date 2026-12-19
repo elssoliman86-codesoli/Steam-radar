@@ -279,7 +279,7 @@ class Api:
         row = self.db.one("SELECT store, external FROM games WHERE appid=?", appid)
         if row and row["store"] == "epic":
             return self.e.epic.offer_prices({appid: tuple(row["external"].split(":", 1))}, country) if row["external"] else {}
-        return self.e.steam.prices([appid], country)
+        return self.e.live_steam_prices([appid], country)
 
     def _price_is_old(self, appid, country):
         r = self.db.one("SELECT updated_at FROM prices WHERE appid=? AND country=?", appid, country)

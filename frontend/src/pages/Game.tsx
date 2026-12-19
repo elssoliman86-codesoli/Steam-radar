@@ -36,7 +36,7 @@ export default function GamePage({ id }: { id: string }) {
       {back}
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
-          <div className="relative"><Cover game={game} className="w-full rounded-2xl aspect-[460/215] max-h-[340px]" /><StoreBadge store={game.store} className="absolute left-3 top-3" /></div>
+          <div className="relative"><Cover game={game} width={960} priority className="w-full rounded-2xl aspect-[460/215] max-h-[340px]" /><StoreBadge store={game.store} className="absolute left-3 top-3" /></div>
           <div>
             <h2 className="text-2xl font-semibold tracking-tight">{game.name}</h2>
             <p className="mt-1.5 text-sm text-muted">

@@ -12,8 +12,10 @@ android {
         applicationId = "app.steamradar"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // every CI build gets a higher version, so a new APK always counts as an update
+        val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = build
+        versionName = "1.0.$build"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 

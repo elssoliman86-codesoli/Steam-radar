@@ -277,6 +277,22 @@ class Engine:
         self.deliver()
         return n
 
+    def live_steam_prices(self, appids, country):
+        """Steam prices right now. When a price is 100% off, Steam's price API can leave the game out entirely,
+        so a game with no price is looked up again in Steam's own list of games that are free to keep."""
+        out = self.steam.prices(appids, country)
+        missing = {a for a in appids if not out.get(a)}
+        if missing:
+            try:
+                rows = self.steam.search(country, count=100, specials=1, maxprice="free")
+                currency = self.steam_currency(country)
+            except SourceError:
+                rows, currency = [], None
+            for r in rows:
+                if r["appid"] in missing and r["final"] == 0 and r["initial"] and r["discount"] == 100:
+                    out[r["appid"]] = {"currency": currency, "final": 0, "initial": r["initial"], "discount": 100}
+        return out
+
     def home_country(self):
         return self.db.setting("home_country", "EG")
 
@@ -303,7 +319,7 @@ class Engine:
                         offers = {w["appid"]: tuple(w["external"].split(":", 1)) for w in group if w["external"]}
                         prices = self.epic.offer_prices(offers, country)
                     else:
-                        prices = self.steam.prices(sorted({w["appid"] for w in group}), country)
+                        prices = self.live_steam_prices(sorted({w["appid"] for w in group}), country)
                 except SourceError as e:
                     with self.db.tx() as c:
                         c.executemany("UPDATE watchlist SET error=? WHERE id=?", [(str(e), w["id"]) for w in group])

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { LuBell, LuSend, LuSmartphone } from "react-icons/lu";
 import Accounts from "../components/Accounts";
+import { getLang, setLang } from "../lib/i18n";
 import { btnGhost, btnPrimary, field } from "../components/ui";
 import { api } from "../lib/api";
 import { dateTime } from "../lib/format";
@@ -43,6 +44,15 @@ export default function SettingsPage() {
   if (!s) return <p className="text-sm text-muted">Loading settings…</p>;
   return (
     <div className="max-w-2xl space-y-6">
+      <Card title="Language" sub="Choose the language of the app's menus and messages. Game names and store descriptions stay as the store writes them.">
+        <div role="radiogroup" aria-label="Language" className="flex gap-2" data-no-translate>
+          {([["en", "English"], ["ar", "العربية"]] as const).map(([v, label]) => (
+            <button key={v} role="radio" aria-checked={getLang() === v} onClick={() => setLang(v)}
+              className={`rounded-lg px-4 py-2 text-sm font-medium ${getLang() === v ? "bg-blue text-white" : "bg-raised text-muted hover:text-fg"}`}>{label}</button>
+          ))}
+        </div>
+      </Card>
+
       <Card title="Accounts" sub="Sign in to Steam and Epic Games to see everything you own in one Library and get free games added automatically.">
         <Accounts />
       </Card>

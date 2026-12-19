@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LuBookmarkCheck, LuBookmarkPlus, LuExternalLink, LuThumbsUp, LuUsers } from "react-icons/lu";
-import { ago, compact, cover, freshness, money, storeName, storeUrl, when } from "../lib/format";
+import { ago, compact, coverChain, freshness, money, storeName, storeUrl, when } from "../lib/format";
 import { useApp } from "../lib/store";
 import type { Game } from "../lib/types";
 import { AddToLibrary, freeNow } from "./LibraryButtons";
@@ -11,12 +11,25 @@ export function StoreBadge({ store, className = "", always = false }: { store: "
   return <span className={`rounded-md bg-[#1b2838]/90 px-1.5 py-0.5 text-[11px] font-semibold text-[#9cc0ff] ring-1 ring-[#66c0f4]/40 ${className}`}>STEAM</span>;
 }
 
-export function Cover({ game, className = "" }: { game: Pick<Game, "appid" | "name" | "image"> & { store?: "steam" | "epic" }; className?: string }) {
-  const [src, setSrc] = useState(cover(game));
-  const [dead, setDead] = useState(false);
-  if (dead || !src) return <div className={`grid place-items-center bg-raised text-dim text-xs p-2 text-center ${className}`}>{game.name}</div>;
-  return <img src={src} alt="" loading="lazy" decoding="async" className={`object-cover bg-raised ${className}`}
-    onError={() => { if (game.image && src !== game.image) setSrc(game.image); else setDead(true); }} />;
+const hue = (name: string) => [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+
+/** The game's picture. If one source fails the next is tried; if all fail, a coloured tile with its name stands in. */
+export function Cover({ game, className = "", width = 640, priority = false }: { game: Pick<Game, "appid" | "name" | "image"> & { store?: "steam" | "epic" }; className?: string; width?: number; priority?: boolean }) {
+  const chain = coverChain(game, width);
+  const key = chain.join("|");
+  const [i, setI] = useState(0);
+  useEffect(() => setI(0), [key]);
+  if (i >= chain.length) {
+    const h = hue(game.name || "?");
+    return (
+      <div style={{ background: `linear-gradient(135deg, hsl(${h} 45% 22%), hsl(${(h + 50) % 360} 50% 12%))` }}
+        className={`grid place-items-center p-3 text-center text-sm font-semibold leading-tight text-white/85 ${className}`}>
+        <span className="line-clamp-3">{game.name}</span>
+      </div>
+    );
+  }
+  return <img key={chain[i]} src={chain[i]} alt="" loading={priority ? "eager" : "lazy"} decoding="async" {...(priority ? { fetchPriority: "high" as const } : {})}
+    referrerPolicy="no-referrer" className={`object-cover bg-raised ${className}`} onError={() => setI(i + 1)} />;
 }
 
 export function Price({ game, big = false }: { game: Game; big?: boolean }) {

@@ -1,6 +1,8 @@
 // Steam Radar service worker: app shell cache, cover-art cache, Web Push.
 const SHELL = "sr-shell-v1";
-const IMAGES = "sr-img-v1";
+const IMAGES = "sr-img-v2";
+const IMAGE_HOSTS = /(steamstatic\.com|epicgames\.com|unrealengine\.com)$/;
+const MAX_IMAGES = 600;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
@@ -22,10 +24,19 @@ self.addEventListener("fetch", (e) => {
       e.respondWith(fetch(req).then((r) => { const copy = r.clone(); caches.open(SHELL).then((c) => c.put("/", copy)); return r; })
         .catch(() => caches.match("/")));
     }
-  } else if (/steamstatic\.com$/.test(url.hostname) && req.destination === "image") {
+  } else if (IMAGE_HOSTS.test(url.hostname) && req.destination === "image") {
+    // cover art: show the saved copy at once, refresh it quietly. Pictures loaded by <img> arrive as "opaque" responses
+    // (ok is false for those), so they have to be kept too.
     e.respondWith(caches.open(IMAGES).then(async (c) => {
       const hit = await c.match(req);
-      const net = fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; }).catch(() => hit);
+      const net = fetch(req).then(async (r) => {
+        if (r.ok || r.type === "opaque") {
+          await c.put(req, r.clone());
+          const keys = await c.keys();
+          if (keys.length > MAX_IMAGES) for (const k of keys.slice(0, keys.length - MAX_IMAGES)) await c.delete(k);
+        }
+        return r;
+      }).catch(() => hit);
       return hit || net;
     }));
   }

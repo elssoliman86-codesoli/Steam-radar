@@ -341,6 +341,18 @@ class AddToLibrary(LibBase):
         self.assertTrue(g["game"]["owned"])
         self.assertEqual(self.texts(), [])                      # the person just pressed the button; no notification needed
 
+    def test_game_missing_from_steams_price_api_is_found_in_the_free_list(self):
+        """Seen on a real phone: at 100% off Steam's price API can omit the game, so it looked 'not free'."""
+        self.connect("steam"); self.game()
+        self.e.steam.prices = lambda ids, country: {a: None for a in ids}
+        self.e.steam_currency = lambda country: "USD"
+        self.e.steam.search = lambda country, start=0, count=100, **f: [
+            {"appid": FREE_APP, "name": "Some Game", "final": 0, "initial": 1999, "discount": 100}] if f.get("maxprice") == "free" else []
+        code, out = self.api.dispatch("POST", "/api/games/%d/claim" % FREE_APP, {}, {"country": "EG"})
+        self.assertEqual((code, out["status"]), (200, "claimed"))
+        self.e.steam.search = lambda country, start=0, count=100, **f: []                # and not when it is really paid
+        self.assertEqual(self.api.dispatch("POST", "/api/games/%d/claim" % (FREE_APP + 1), {}, {})[0], 400)
+
     def test_button_refuses_when_not_free_not_signed_in_or_expired(self):
         self.game()
         self.assertEqual(self.api.dispatch("POST", "/api/games/%d/claim" % FREE_APP, {}, {})[0], 400)   # not signed in

@@ -260,7 +260,7 @@ class Library:
         steam_games = [g for g in flagged if g["store"] == "steam"]
         if steam and steam["status"] == "ok" and steam_games:
             try:
-                live = self.e.steam.prices([g["appid"] for g in steam_games], country)
+                live = self.e.live_steam_prices([g["appid"] for g in steam_games], country)
             except SourceError as ex:
                 log.warning("auto-add prices: %s", ex)
                 live = {}
@@ -352,7 +352,7 @@ class Library:
         if appid in owned:
             self._upsert_claim("steam", appid, name, 0, "owned", "Already in your library", url, prev)
             return "owned", ""
-        live = self.e.steam.prices([appid], country).get(appid)   # the price right now, not the cached one
+        live = self.e.live_steam_prices([appid], country).get(appid)   # the price right now, not the cached one
         if not live or live["final"] != 0 or not live["initial"]:
             return "notfree", ""    # not free (any more): nothing to do, and certainly nothing to buy
         cid = self._upsert_claim("steam", appid, name, 0, "pending", None, url, prev)
@@ -473,17 +473,19 @@ class Library:
 
     # ---------- reads for the UI
     def items(self, store=None, q="", page=1, per=48):
-        where, args = ["source!='skip'", "name IS NOT NULL"], []
+        where, args = ["l.source!='skip'", "l.name IS NOT NULL"], []
         if store in STORES:
-            where.append("store=?")
+            where.append("l.store=?")
             args.append(store)
         if q:
-            where.append("name LIKE ?")
+            where.append("l.name LIKE ?")
             args.append("%" + q.replace("%", "") + "%")
         w = " AND ".join(where)
-        total = self.db.one("SELECT COUNT(*) n FROM library WHERE " + w, *args)["n"]
-        rows = self.db.all("SELECT store,item_id,name,image,appid,source,first_seen FROM library WHERE %s "
-                           "ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?" % w, *args, per, (page - 1) * per)
+        total = self.db.one("SELECT COUNT(*) n FROM library l WHERE " + w, *args)["n"]
+        # a library entry without its own picture borrows the store listing's picture for the same game
+        rows = self.db.all("""SELECT l.store, l.item_id, l.name, COALESCE(NULLIF(l.image,''), g.image) AS image, l.appid, l.source, l.first_seen
+          FROM library l LEFT JOIN games g ON g.appid=l.appid WHERE %s ORDER BY l.name COLLATE NOCASE LIMIT ? OFFSET ?""" % w,
+                           *args, per, (page - 1) * per)
         return rows, total
 
     def counts(self):
