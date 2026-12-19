@@ -9,6 +9,7 @@ from urllib.parse import quote
 from . import notify
 from .db import EPIC_BASE_ID, now
 from .epic import Epic
+from .library import Library
 from .steam import SourceError
 
 log = logging.getLogger("steam_radar")
@@ -21,6 +22,7 @@ LISTS = {
     "top_rated": ({"sort_by": "Reviews_DESC"}, 2),
     "trending": ({"filter": "popularnew"}, 1),
     "deals": ({"specials": 1}, 3),
+    "steam_free": ({"specials": 1, "maxprice": "free"}, 1),   # paid games that are 100% off right now
 }
 
 
@@ -59,6 +61,7 @@ class Engine:
         self._deliver_lock = threading.Lock()   # two overlapping deliveries would double-send an alert
         self._refreshing = {}
         self._state_lock = threading.Lock()
+        self.library = Library(self)
 
     # ---------- shared writes
     def upsert_game(self, c, g):
@@ -264,9 +267,26 @@ class Engine:
 
     def check_if_due(self):
         if now() - int(self.db.setting("last_check", 0)) >= self.interval_minutes() * 60 - 30:
-            return self.check_all()
+            n = self.check_all()
+        else:
+            n = 0
+        try:   # library sync and free-game claims never get in the way of price alerts
+            self.library.tick()
+        except Exception as e:
+            log.warning("library: %s", e)
         self.deliver()
-        return 0
+        return n
+
+    def home_country(self):
+        return self.db.setting("home_country", "EG")
+
+    def queue_notification(self, title, body, url, appid=0, country=None):
+        """Put a message on every active channel (in-app, device, Telegram, Web Push)."""
+        country = country or self.home_country()
+        with self.db.tx() as c:
+            for ch in self.channels():
+                c.execute("""INSERT INTO notifications(watch_id,appid,country,channel,title,body,url,price,created_at)
+                  VALUES (NULL,?,?,?,?,?,?,NULL,?)""", (appid, country, ch, title, body, url, now()))
 
     def check_all(self):
         with self._check_lock:

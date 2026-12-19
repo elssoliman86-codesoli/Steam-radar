@@ -47,6 +47,16 @@ CREATE TABLE IF NOT EXISTS promotions (
   appid INTEGER NOT NULL, country TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('now','upcoming')),
   starts_at INTEGER, ends_at INTEGER, fetched_at INTEGER NOT NULL,
   PRIMARY KEY (appid, country, kind));
+CREATE TABLE IF NOT EXISTS accounts (
+  store TEXT PRIMARY KEY, display TEXT, cookies TEXT, tokens TEXT,
+  status TEXT NOT NULL DEFAULT 'ok', error TEXT, connected_at INTEGER NOT NULL, synced_at INTEGER);
+CREATE TABLE IF NOT EXISTS library (
+  store TEXT NOT NULL, item_id TEXT NOT NULL, name TEXT, image TEXT, appid INTEGER,
+  source TEXT NOT NULL DEFAULT 'synced', first_seen INTEGER NOT NULL, PRIMARY KEY (store, item_id));
+CREATE TABLE IF NOT EXISTS claims (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, store TEXT NOT NULL, appid INTEGER NOT NULL, title TEXT NOT NULL,
+  window_end INTEGER NOT NULL, status TEXT NOT NULL, message TEXT, url TEXT, attempts INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (store, appid, window_end));
 CREATE TABLE IF NOT EXISTS fx_rates (
   currency TEXT PRIMARY KEY, per_usd REAL NOT NULL, updated_at INTEGER NOT NULL);
 """

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.AssetManager
 import android.os.Build
 import android.os.Bundle
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -59,6 +60,21 @@ class MainActivity : AppCompatActivity() {
         WorkManager.getInstance(this).enqueue(OneTimeWorkRequestBuilder<PriceCheckWorker>().build())
     }
 
+    // The signed-in sessions live in the WebView's cookie jar; hand them to the engine again now and then so they stay fresh.
+    override fun onResume() {
+        super.onResume()
+        thread {
+            try {
+                val py = Python.getInstance().getModule("steam_radar.localserver")
+                val dataDir = File(filesDir, "data").absolutePath
+                for ((store, url) in Accounts.COOKIE_URLS) {
+                    val c = CookieManager.getInstance().getCookie(url)
+                    if (!c.isNullOrBlank()) py.callAttr("refresh_session", dataDir, store, c)
+                }
+            } catch (e: Exception) { /* the engine may still be starting; the next resume retries */ }
+        }
+    }
+
     /** Copy the packaged web UI out of the APK so the Python server can serve it from disk. */
     private fun syncAssets(target: File) {
         val stamp = File(filesDir, "web.version")
@@ -81,6 +97,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class Bridge {
+        @JavascriptInterface
+        fun signIn(store: String) = runOnUiThread {
+            if (store in Accounts.COOKIE_URLS.keys) startActivity(Intent(this@MainActivity, LoginActivity::class.java).putExtra("store", store))
+        }
+
+        @JavascriptInterface
+        fun claimEpic() = runOnUiThread { startActivity(Intent(this@MainActivity, ClaimActivity::class.java)) }
+
+        @JavascriptInterface
+        fun signOut(store: String) = runOnUiThread { Accounts.clearSession(store) }
+
         @JavascriptInterface
         fun requestNotifications() = runOnUiThread {
             if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)

@@ -1,11 +1,11 @@
 import { ReactNode, useEffect, useState } from "react";
-import { LuCompass, LuEye, LuRefreshCw, LuSearch, LuSettings, LuX } from "react-icons/lu";
+import { LuCompass, LuEye, LuLibrary, LuRefreshCw, LuSearch, LuSettings, LuX } from "react-icons/lu";
 import { ago, freshness } from "../lib/format";
 import { go, Route } from "../lib/router";
 import { useApp } from "../lib/store";
 import { Logo } from "./ui";
 
-const titles: Record<Route["name"], string> = { discover: "Discover Games", section: "Discover Games", game: "Game details", watchlist: "My Watchlist", settings: "Settings" };
+const titles: Record<Route["name"], string> = { discover: "Discover Games", section: "Discover Games", game: "Game details", watchlist: "My Watchlist", library: "My Library", settings: "Settings" };
 
 function Status() {
   const { status, statusError, refreshing } = useApp();
@@ -36,6 +36,7 @@ export default function Layout({ route, children }: { route: Route; children: Re
   const nav = [
     { name: "discover", href: "/", label: "Discover", icon: LuCompass },
     { name: "watchlist", href: "/watchlist", label: "My Watchlist", icon: LuEye, count: watches.length },
+    { name: "library", href: "/library", label: "Library", icon: LuLibrary },
   ];
   const active = (n: string) => route.name === n || (n === "discover" && (route.name === "section" || route.name === "game"));
   const showSearch = route.name === "discover" || route.name === "section";

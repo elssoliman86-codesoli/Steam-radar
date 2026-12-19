@@ -20,6 +20,17 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --app-dir .
 ```
 Open http://localhost:8000. For checks while your PC is off, host it on an always-on machine and set `APP_TOKEN`.
 
+## Library, accounts and free games
+
+In the Android app, **Settings → Accounts** opens Steam's or Epic's own login page. Steam Radar never sees the password; only the signed-in session is kept on the device (Sign out deletes it). Use email and password, since Google sign-in is blocked inside apps.
+
+- **Library** lists every game on both accounts with a Steam or Epic badge, and marks the ones Steam Radar claimed.
+- **Steam**: a game that is 100% off is claimed automatically, only after the live price is re-checked as exactly 0. Nothing is ever bought. Ownership is confirmed afterwards.
+- **Epic**: free weekly games are queued and announced; tap **Claim now** in Library and the app clicks through Epic's own page (a captcha, if shown, is yours to solve).
+- Every claim result is a notification, and each game is handled once per free window.
+
+These flows use unofficial store endpoints and pages, so they can break when the stores change. Sessions expire; the app tells you when to sign in again. In the web/server version accounts are shown as unavailable.
+
 ## Telegram
 Create a bot with @BotFather, get your chat ID from @userinfobot, enter both in Settings, press Send test message.
 

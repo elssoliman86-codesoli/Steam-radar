@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, urlparse
 from .api import Api
 from .db import DB
 from .engine import Engine
-from .steam import Steam
+from .steam import SourceError, Steam
 
 
 def make_handler(api, webroot, token):
@@ -112,3 +112,32 @@ def background_check(data_dir):
 def take_notifications(data_dir):
     """Alerts waiting to be shown as Android notifications (JSON). Each is returned once."""
     return json.dumps(get_engine(data_dir, True).take_device_notifications())
+
+
+# ---- called directly by the Android app (never exposed over HTTP, so no web page can hand it cookies)
+def connect_account(data_dir, store, cookies, code=None):
+    """Save the session the user created on the store's own login page. Returns JSON {ok, error?}."""
+    try:
+        get_engine(data_dir, True).library.connect(store, cookies, code or None)
+        return json.dumps({"ok": True})
+    except SourceError as e:
+        return json.dumps({"ok": False, "error": str(e)})
+
+
+def pending_epic_claims(data_dir):
+    return json.dumps(get_engine(data_dir, True).library.pending_epic_claims())
+
+
+def claim_result(data_dir, claim_id, status, message):
+    try:
+        get_engine(data_dir, True).library.claim_result(int(claim_id), status, message or "")
+        return json.dumps({"ok": True})
+    except SourceError as e:
+        return json.dumps({"ok": False, "error": str(e)})
+
+
+def refresh_session(data_dir, store, cookies):
+    try:
+        get_engine(data_dir, True).library.refresh_session(store, cookies)
+    except SourceError:
+        pass

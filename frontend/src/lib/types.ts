@@ -31,3 +31,10 @@ export interface GameDetail {
 }
 export interface Settings { check_interval_minutes: number; telegram_configured: boolean; telegram_chat_id: string; device: boolean }
 export interface AppNotification { id: number; title: string; body: string; url: string; created_at: number }
+
+export interface Account { store: Store; connected: boolean; auto_claim: boolean; display?: string; status?: "ok" | "expired"; error?: string | null; connected_at?: number; synced_at?: number | null; count?: number }
+export interface LibraryItem { store: Store; item_id: string; name: string; image: string | null; appid: number | null; source: "synced" | "claimed"; first_seen: number }
+export interface Claim { id: number; store: Store; appid: number; title: string; status: "claimed" | "failed" | "needs_user"; message: string | null; url: string | null; window_end: number; updated_at: number }
+export interface PendingClaim { id: number; appid: number; title: string; url: string; window_end: number }
+export interface LibraryResponse { items: LibraryItem[]; total: number; page: number; pages: number; counts: Partial<Record<Store, number>>; claims?: Claim[]; pending?: PendingClaim[]; accounts?: Account[]; device?: boolean }
+export interface AccountsResponse { device: boolean; accounts: Account[]; pending: number }

@@ -71,6 +71,43 @@ class Http:
         raise SourceError(last)
 
 
+class Resp:
+    def __init__(self, status, headers, text, url):
+        self.status, self.headers, self.text, self.url = status, headers, text, url
+
+    def json(self):
+        try:
+            return json.loads(self.text)
+        except ValueError:
+            raise SourceError("the server returned invalid data") from None
+
+
+def _request(self, url, method="GET", headers=None, form=None, payload=None):
+    """Like json(), but returns the status, headers and final URL and does not raise on HTTP 4xx/5xx.
+    Used for logged-in requests where the status code is part of the answer."""
+    host = urllib.parse.urlparse(url).netloc
+    data, hdrs = None, {"User-Agent": "SteamRadar/1.0"}
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        hdrs["Content-Type"] = "application/x-www-form-urlencoded"
+    elif payload is not None:
+        data = json.dumps(payload).encode()
+        hdrs["Content-Type"] = "application/json"
+    hdrs.update(headers or {})
+    self._wait(host)
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=25, context=self._ctx) as r:
+            return Resp(r.status, r.headers, r.read().decode("utf-8", "replace"), r.geturl())
+    except urllib.error.HTTPError as e:
+        return Resp(e.code, e.headers, e.read().decode("utf-8", "replace"), url)
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise SourceError("cannot reach %s (%s)" % (host, getattr(e, "reason", e))) from None
+
+
+Http.request = _request
+
+
 def money_to_cents(text):
     """'$1,299.99' / '1.299,99€' / '¥ 7,480' -> minor units (x100, as Steam reports)."""
     s = re.sub(r"[^\d.,]", "", text or "").strip(".,")
@@ -185,6 +222,32 @@ class Steam:
         if not total:
             return None
         return {"review_count": total, "review_percent": round(100 * q.get("total_positive", 0) / total)}
+
+    def free_package(self, appid, country):
+        """Package (sub) id that gets this app for 0 right now, or None. Only a package priced at exactly 0 qualifies."""
+        data = self.http.json(STORE + "/api/appdetails", {"appids": appid, "cc": country.lower(), "l": "english"}) or {}
+        e = data.get(str(appid))
+        if not e or not e.get("success"):
+            return None
+        for group in (e["data"].get("package_groups") or []):
+            for sub in group.get("subs") or []:
+                if sub.get("price_in_cents_with_discount") == 0 and sub.get("packageid"):
+                    return int(sub["packageid"])
+        return None
+
+    def names(self, appids, country="US"):
+        """appid -> (name, type) for any apps, 100 per request (public store browse service).
+        Apps that are no longer in the store are simply missing from the result."""
+        out = {}
+        for i in range(0, len(appids), 100):
+            chunk = appids[i:i + 100]
+            d = self.http.json(API + "/IStoreBrowseService/GetItems/v1/", {"input_json": json.dumps({
+                "ids": [{"appid": a} for a in chunk], "context": {"language": "english", "country_code": country},
+                "data_request": {"include_basic_info": True}})})
+            for item in ((d.get("response") or {}).get("store_items") or []):
+                if item.get("appid") and item.get("name"):
+                    out[item["appid"]] = (item["name"], item.get("type"))
+        return out
 
     def concurrent(self):
         """Ordered [(appid, players_now)] from Steam Charts."""

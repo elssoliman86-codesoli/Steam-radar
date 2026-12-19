@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { LuBell, LuSend, LuSmartphone } from "react-icons/lu";
+import Accounts from "../components/Accounts";
 import { btnGhost, btnPrimary, field } from "../components/ui";
 import { api } from "../lib/api";
 import { dateTime } from "../lib/format";
+import { bridge } from "../lib/bridge";
 import { useApp } from "../lib/store";
 import type { AppNotification, Settings } from "../lib/types";
 
 const INTERVALS = [[15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [120, "Every 2 hours"], [360, "Every 6 hours"], [720, "Every 12 hours"], [1440, "Once a day"]] as const;
-const bridge = (window as any).SteamRadarAndroid;
 
 async function enablePush(): Promise<string> {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("This browser doesn't support push notifications.");
@@ -42,6 +43,10 @@ export default function SettingsPage() {
   if (!s) return <p className="text-sm text-muted">Loading settings…</p>;
   return (
     <div className="max-w-2xl space-y-6">
+      <Card title="Accounts" sub="Sign in to Steam and Epic Games to see everything you own in one Library and get free games added automatically.">
+        <Accounts />
+      </Card>
+
       <Card title="Price checks" sub="How often Steam Radar re-checks every game on your Watchlist.">
         <div className="flex gap-2">
           <select className={field} value={interval} onChange={(e) => setIntervalMin(Number(e.target.value))}>{INTERVALS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -69,7 +74,7 @@ export default function SettingsPage() {
 
       <Card title="Notifications on this device" sub={s.device ? "Alerts appear as Android notifications." : "Get alerts in this browser or installed app."}>
         {s.device ? (
-          <button className={btnPrimary} onClick={() => bridge?.requestNotifications?.()}><LuSmartphone size={15} />Allow Android notifications</button>
+          <button className={btnPrimary} onClick={() => bridge()?.requestNotifications?.()}><LuSmartphone size={15} />Allow Android notifications</button>
         ) : (
           <button className={btnPrimary} disabled={busy === "push"} onClick={() => run("push", enablePush)}><LuBell size={15} />Enable browser notifications</button>
         )}

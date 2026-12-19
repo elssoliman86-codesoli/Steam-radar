@@ -35,9 +35,10 @@ class PriceCheckWorker(private val ctx: Context, params: WorkerParameters) : Cor
     }
 
     private fun show(a: org.json.JSONObject) {
+        val url = a.optString("url")
+        val target = if (url.isBlank()) Intent(ctx, MainActivity::class.java) else Intent(Intent.ACTION_VIEW, Uri.parse(url))
         val open = PendingIntent.getActivity(
-            ctx, a.getInt("id"), Intent(Intent.ACTION_VIEW, Uri.parse(a.getString("url"))),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            ctx, a.getInt("id"), target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val body = a.getString("body")
         val n = NotificationCompat.Builder(ctx, App.CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)

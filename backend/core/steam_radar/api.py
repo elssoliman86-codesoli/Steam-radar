@@ -37,12 +37,17 @@ class Api:
             ("PUT", r"/api/settings", self.settings_save),
             ("POST", r"/api/telegram/test", self.telegram_test),
             ("GET", r"/api/notifications", self.notifications),
+            ("GET", r"/api/accounts", self.accounts),
+            ("DELETE", r"/api/accounts/(steam|epic)", self.account_delete),
+            ("POST", r"/api/accounts/(steam|epic)/sync", self.account_sync),
+            ("PUT", r"/api/accounts/(steam|epic)", self.account_save),
+            ("GET", r"/api/library", self.library),
         ]
         for m, pattern, fn in routes:
             match = re.fullmatch(pattern, path)
             if match and m == method:
                 try:
-                    return 200, fn(query, body or {}, *map(int, match.groups()))
+                    return 200, fn(query, body or {}, *[int(g) if g.isdigit() else g for g in match.groups()])
                 except ApiError as ex:
                     return ex.status, {"error": ex.message}
                 except SourceError as ex:
@@ -56,18 +61,20 @@ class Api:
             raise ApiError(400, "Unknown store")
         return store
 
-    def _country(self, code):
+    def _country(self, code, remember=False):
         code = str(code or "EG").upper()
         row = self.db.one("SELECT * FROM countries WHERE code=?", code)
         if not row:
             raise ApiError(400, "Unsupported country")
+        if remember and self.db.setting("home_country") != code:
+            self.db.set_setting("home_country", code)   # background claiming uses the country the user browses in
         return row
 
     def countries(self, q, b):
         return {"countries": self.db.all("SELECT * FROM countries"), "rates": self.e.rates()}
 
     def status(self, q, b):
-        c = self._country(q.get("country"))["code"]
+        c = self._country(q.get("country"), remember=bool(q.get("country")))["code"]
         store = self._store(q)
         running = self.e.ensure_catalog(c, store=store)
         at, _, err = self.e.catalog_state(store, c)
@@ -101,7 +108,7 @@ class Api:
             return [dict(r) for r in c.execute(sql, {"country": country, "now": now()})]
 
     def games(self, q, b):
-        country = self._country(q.get("country"))["code"]
+        country = self._country(q.get("country"), remember=bool(q.get("country")))["code"]
         section = q.get("section", "popular")
         page = max(0, int(q.get("page", 0) or 0))
         term = (q.get("q") or "").strip()
@@ -405,3 +412,38 @@ class Api:
     def notifications(self, q, b):
         return {"items": self.db.all("""SELECT id,title,body,url,created_at FROM notifications
           WHERE channel='app' ORDER BY id DESC LIMIT 50""")}
+
+    # ---------- connected accounts and library
+    def accounts(self, q, b):
+        lib = self.e.library
+        return {"device": self.e.device, "accounts": [lib.public(s) for s in ("steam", "epic")],
+                "pending": len(lib.pending_epic_claims())}
+
+    def account_delete(self, q, b, store):
+        self.e.library.disconnect(store)
+        return self.accounts(q, b)
+
+    def account_sync(self, q, b, store):
+        if not self.db.one("SELECT 1 FROM accounts WHERE store=?", store):
+            raise ApiError(400, "Sign in first")
+        self.e.library.sync_async(store)
+        return self.accounts(q, b)
+
+    def account_save(self, q, b, store):
+        if "auto_claim" in b:
+            self.db.set_setting("auto_claim:" + store, "1" if b["auto_claim"] else "0")
+        return self.accounts(q, b)
+
+    def library(self, q, b):
+        lib = self.e.library
+        try:
+            page = max(1, int(q.get("page") or 1))
+        except ValueError:
+            raise ApiError(400, "Bad page") from None
+        store = q.get("store") if q.get("store") in ("steam", "epic") else None
+        items, total = lib.items(store, (q.get("q") or "").strip(), page)
+        out = {"items": items, "total": total, "page": page, "pages": max(1, -(-total // 48)), "counts": lib.counts()}
+        if page == 1:
+            out.update(claims=lib.recent_claims(), pending=lib.pending_epic_claims(),
+                       accounts=[lib.public(s) for s in ("steam", "epic")], device=self.e.device)
+        return out

@@ -4,9 +4,10 @@ import { ago, compact, cover, freshness, money, storeName, storeUrl, when } from
 import { useApp } from "../lib/store";
 import type { Game } from "../lib/types";
 
-export function StoreBadge({ store, className = "" }: { store: "steam" | "epic"; className?: string }) {
-  if (store !== "epic") return null;
-  return <span className={`rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 ${className}`}>EPIC</span>;
+export function StoreBadge({ store, className = "", always = false }: { store: "steam" | "epic"; className?: string; always?: boolean }) {
+  if (store === "epic") return <span className={`rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 ${className}`}>EPIC</span>;
+  if (!always) return null;   // on Discover the Steam tab is already Steam, so only the library needs the mark
+  return <span className={`rounded-md bg-[#1b2838]/90 px-1.5 py-0.5 text-[11px] font-semibold text-[#9cc0ff] ring-1 ring-[#66c0f4]/40 ${className}`}>STEAM</span>;
 }
 
 export function Cover({ game, className = "" }: { game: Pick<Game, "appid" | "name" | "image"> & { store?: "steam" | "epic" }; className?: string }) {
