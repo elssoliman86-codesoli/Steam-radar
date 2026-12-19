@@ -17,6 +17,16 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
+    // One fixed signing key, so every build is signed the same way and a new APK installs over the old one.
+    // (Android refuses to update an app that was signed with a different key.) This is a personal app, not a store release.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("steamradar-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
